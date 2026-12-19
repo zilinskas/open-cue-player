@@ -1,4 +1,4 @@
-# Open Cue Player — prototype 0.15.1
+# Open Cue Player — prototype 0.16.3
 
 A simple, free cue player for theater, cabaret and schools.
 Space fires the next cue, Shift+Space fades out what's playing and fires
@@ -12,7 +12,66 @@ the Linux zip, `OpenCuePlayer-…-mac.zip` and `OpenCuePlayer-…-windows.zip`.
 Linux is the most tested; the Mac and Windows versions are new (see
 "Install" below).
 
-## New in 0.16: Pause
+## New in 0.16.3: trim a track by its edges
+
+In a group's timeline (the Timeline window, or the group's own panel), drag a
+track's **edges**, like a region in an audio editor:
+
+- the **right edge** sets where it ends (its End);
+- the **left edge** cuts or brings back its beginning (its Start), while the
+  sound stays where it is in time: what's left plays at the same moment.
+
+The edges snap to the other tracks, the green point and GO (Shift = fine
+steps, no snapping). Fades stay at the edges, and a track never gets shorter
+than its fades. The mouse pointer turns into ↔ over an edge. Locked in Show
+Mode; Undo works.
+
+## New in 0.16.2: slide a track to sync it
+
+To line up tracks that play at the same time, without cropping a file or
+adding silence to it in another program:
+
+- **In a group's Timeline window** (group the tracks with Ctrl+G, then
+  Ctrl+Shift+T): drag a track right and it starts later. Drag it left
+  **past GO** and it keeps sliding: its beginning is cut instead (its Start
+  trim grows), like a clip sliding off the left edge of an editor. Its fades
+  and markers come along, and it still snaps to the other tracks.
+- **Fine nudges:** click a track in the timeline, then ← / → move it 10 ms,
+  and Shift + ← / → move it 1 ms. Left past GO cuts its start the same way.
+- **In the cue panel:** drag the bright part of the waveform (between the
+  yellow markers) to slide the whole excerpt along the song: same length,
+  same fades.
+
+The files are never changed: only the cue's Delay and Start / End move.
+
+## Fixed in 0.16.1
+
+- **Sound card trouble is no longer silent.**
+  - If the audio output stops (unplugged, switched off, or taken by another
+    app), a banner says so.
+  - If the output chosen in Settings isn't connected, a banner says the
+    sound is going to the system default instead.
+  - **File ▸ Reconnect Audio Output**: plug the interface in (or back in),
+    then use this to find it and reopen the show and audition outputs,
+    without restarting the app. It stops whatever is playing.
+  - The app now lets go of the sound card properly when it stops or fails to
+    start (this mostly affected the Mac), so another app, or the next start,
+    can use it.
+- **Video sound plays on the chosen output**: the show output for the
+  screens, the audition device for the ▶ Play preview. This works on the Mac
+  and Windows; on Linux the device names don't always match, and the sound
+  may still play on the system default.
+- **Less memory over a long session:** opening another show lets go of the
+  previous show's decoded audio and video thumbnails.
+- **Loading a damaged file can't hang any more** (ffmpeg's messages no
+  longer block the decoding).
+- **OSC input survives bad packets:** a broken or hostile OSC message used to
+  freeze or stop the OSC listener; it is now skipped. The black screen
+  picture no longer sits in the shared temp folder.
+- Every test now runs on GitHub for each pull request.
+- Contributed by zilinskas (pull requests #19 and #20).
+
+## New in 0.16: Pause, and Auto level
 
 - **PAUSE** (the button next to STOP, or the **P** key): everything playing
   fades out quickly and holds its place. The button turns into **RESUME**;
@@ -24,6 +83,34 @@ Linux is the most tested; the Mac and Windows versions are new (see
   - GO still works while paused: the next cue plays, the paused ones stay
     paused until you resume. Esc stops everything, paused cues included.
   - Works in Show Mode, from a video window, and in Show ▸ Pause.
+
+- **Auto level** (Show ▸ Auto Level): one switch, and every audio cue plays at
+  the same loudness. No more riding the fader between a loud modern track and
+  a quiet old recording.
+  - Each file's loudness is measured once, when it loads (in LUFS, the way
+    broadcasters measure it), and the cue is turned up or down to match.
+    Nothing is processed during the show: no compressor, no pumping, the
+    music keeps its own dynamics.
+  - **Show ▸ Auto Level Target**: 0, −3, −6, −9 or −12 dB. 0 dB is −18 LUFS.
+  - Never clips: a quiet file is only raised as far as its loudest peak
+    allows (up to +12 dB). The cue panel then says "(peaks)": pick a lower
+    target so every cue has room, or raise that cue's Level yourself.
+  - The cue panel shows what Auto level does to the cue (for example
+    "Auto −7.7 dB"); the cue's own Level adds on top. Untick **Auto** on a cue
+    to keep it as recorded, for example a sound effect that should stay quiet.
+  - Saved with the show; off in older shows until you turn it on. Fade cues
+    and group levels work as before. Video cues are not changed.
+
+## New in 0.15.2: an app icon
+
+- **Open Cue Player has its own icon**: a play triangle in a ring, in the
+  Multiprods blue-to-red gradient. It shows in the Dock and Finder on the
+  Mac, in Explorer and the taskbar on Windows, and on the window and
+  taskbar on Linux. The small sizes have thicker lines so they stay clear
+  in menus.
+- **Linux: a menu entry and a desktop icon.** Run `./run.sh --install-launcher`
+  once (see "Install" below) and Open Cue Player appears in the
+  applications menu and on the desktop, with its icon.
 
 ## Fixed in 0.15.1
 
@@ -473,6 +560,16 @@ networks if you use OSC.
    Updating: unzip the new version over the old folder, or into a
    new folder. Your shows and settings are kept.
 
+3. Optional: put Open Cue Player in the applications menu and on the desktop,
+   with its icon:
+
+   ```
+   ./run.sh --install-launcher
+   ```
+
+   Run it again if you move the folder. (On Ubuntu's desktop, if the icon
+   shows as a text file, right-click it and choose "Allow Launching".)
+
 ## Using it
 
 - **Add cues:** drag audio or video files (or a whole folder) into the cue list.
@@ -494,10 +591,13 @@ networks if you use OSC.
     the green point). Drag it to move it, double-click it to name it,
     right-click to delete it.
   - Or type exact values in the boxes. Your original files are never changed.
+- **Same loudness for every cue:** Show ▸ Auto Level (see "New in 0.16").
 - **Try a cue without moving the GO marker:** ▶ Play (Ctrl+P). Set an
   audition output in Settings to hear it on headphones only.
 - **Groups:** Show ▸ Timeline Window (Ctrl+Shift+T) shows a group's cues
-  side by side, big. Drag a cue to change when it starts after GO.
+  side by side, big. Drag a cue to change when it starts after GO; drag it
+  past GO to cut its start and line it up with the others (← / → nudge it);
+  drag its edges to trim it.
 - **Before the show:** Show ▸ Check Show (Ctrl+K), then Show Mode (Ctrl+L).
 - **Output / Screen:** the picker in the cue panel. "Use for all audio cues"
   (or "all video cues") applies it to every cue of that kind, and to new ones.
@@ -577,9 +677,13 @@ self-test lists what the player found:
 
 The window tests need a display (or `xvfb-run -a`): `tests.test_ui`,
 `tests.test_show_tools`, `tests.test_playlist`, `tests.test_show_control`,
-`tests.test_video_editor`, `tests.test_markers_timeline`, `tests.test_looks`, and
+`tests.test_video_editor`, `tests.test_markers_timeline`, `tests.test_looks`,
+`tests.test_auto_level`, `tests.test_pause`, `tests.test_slide`, and
 `tests.test_video <a bright video file>`.
 `OPENCUE_VIDEO=embedded` runs them with the Mac way of showing video.
+
+GitHub runs all of them on Linux for every pull request and every change to
+main (`.github/workflows/tests.yml`).
 
 The Mac and Windows builds are made by `.github/workflows/build.yml`
 with the scripts in `packaging/`.

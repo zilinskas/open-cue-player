@@ -32,7 +32,7 @@ from opencue.history import History
 from opencue.model import (SHOW_EXT, Cue, Show, clean_markers, group_length, kind_for_path,
                            playlist_passes, make_show_file, output_choices, output_label,
                            parse_output)
-from opencue.timeline import GroupTimeline, Lane
+from opencue.timeline import MIN_KEEP, GroupTimeline, Lane
 from opencue.timeline_window import TimelineWindow
 from opencue.video import STILL_EXTS, VideoOutput
 from opencue import theme
@@ -888,6 +888,11 @@ class Inspector(QFrame):
         self.level.setDecimals(1)
         self.level.setSuffix(" dB")
         self.level.setSpecialValueText("silent")
+        self.auto_box = QCheckBox("Auto")
+        self.auto_box.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.auto_label = QLabel()
+        set_role(self.auto_label, "dim")
+        self.auto_label.setMinimumWidth(90)
 
         def secs(maxv=86400.0):
             s = QDoubleSpinBox()
@@ -1222,6 +1227,9 @@ class Inspector(QFrame):
         lv = QHBoxLayout()
         lv.addWidget(self.level_slider, 1)
         lv.addWidget(self.level)
+        lv.addSpacing(8)
+        lv.addWidget(self.auto_box)
+        lv.addWidget(self.auto_label)
         g.addLayout(lv, 2, 1, 1, 4)
         rt = QHBoxLayout()
         rt.addStretch()
@@ -1303,6 +1311,7 @@ class Inspector(QFrame):
         self.name.editingFinished.connect(self._text_edited)
         self.level_slider.valueChanged.connect(lambda v: self.level.setValue(v / 2))
         self.level.valueChanged.connect(self._level_changed)
+        self.auto_box.toggled.connect(self._auto_toggled)
         for s in (self.start, self.end, self.fade_in, self.fade_out):
             s.valueChanged.connect(self._times_edited)
         self.delay.valueChanged.connect(self._delay_edited)
@@ -1314,6 +1323,8 @@ class Inspector(QFrame):
         self.goto.textChanged.connect(self._goto_preview)
         self.goto_action.activated.connect(self._goto_action_changed)
         self.timeline.delayChanged.connect(self._timeline_delay)
+        self.timeline.slid.connect(self._timeline_slid)
+        self.timeline.endTrimmed.connect(lambda cid, end: self.main.set_lane_end(cid, end))
         self.timeline.cueClicked.connect(lambda cid: self.main.select_cue(cid))
         self.timeline.seekRequested.connect(
             lambda t: self.cue and self.cue.is_group and self.main.play_group_from(self.cue, t))
@@ -1624,6 +1635,9 @@ class Inspector(QFrame):
 
     def _timeline_delay(self, cue_id, value):
         self.main.set_lane_delay(cue_id, value, self.timeline.lanes)
+
+    def _timeline_slid(self, cue_id, value, start):
+        self.main.set_lane_slide(cue_id, value, start, self.timeline.lanes)
 
     def reflect_delay(self, cue: Cue):
         """Show a delay changed elsewhere (a timeline drag) without reloading the panel."""
@@ -1972,7 +1986,7 @@ class Inspector(QFrame):
 
     # widgets that change the show (Show Mode turns them off)
     def _edit_widgets(self):
-        return [self.number, self.name, self.color, self.level_slider, self.level,
+        return [self.number, self.name, self.color, self.level_slider, self.level, self.auto_box,
                 self.start, self.end, self.fade_in, self.fade_out, self.delay, self.reset_btn,
                 self.then_combo, self.then_wait, self.goto, self.goto_action, self.stop_target,
                 self.group_mode, self.loop_box, self.loop_count, self.shuffle_box,
@@ -2034,6 +2048,8 @@ class Inspector(QFrame):
                 w.setVisible(True)
         for w in (self.level_label, self.level_slider, self.level):
             w.setVisible(not is_stop and not is_send)
+        for w in (self.auto_box, self.auto_label):
+            w.setVisible(cue is not None and cue.kind == "audio")
         self.play_btn.setVisible(not is_control and not is_send)
         self.stop_row.setVisible(is_control)
         self.group_row.setVisible(is_group)
@@ -2064,6 +2080,7 @@ class Inspector(QFrame):
         shown_level = cue.fade_level if cue.is_fade else cue.level_db
         self.level.setValue(shown_level)
         self.level_slider.setValue(int(round(shown_level * 2)))
+        self.fill_auto()
         self._fill_then()
         if is_group:
             self.group_mode.setCurrentIndex(1 if cue.is_playlist else 0)
@@ -2148,6 +2165,26 @@ class Inspector(QFrame):
         self.cue.number = self.number.text().strip()
         self.cue.name = self.name.text().strip()
         self.edited.emit(self.cue, False)
+
+    def fill_auto(self):
+        """The Auto box and the gain Auto level gives this audio cue."""
+        cue = self.cue
+        if cue is None or cue.kind != "audio":
+            return
+        was, self._loading = self._loading, True
+        self.auto_box.setChecked(cue.auto_level)
+        self._loading = was
+        text, tip = self.main.auto_level_text(cue)
+        self.auto_label.setText(text)
+        self.auto_label.setToolTip(tip)
+        self.auto_box.setToolTip(tip)
+
+    def _auto_toggled(self, on):
+        if self._loading or self.cue is None:
+            return
+        self.cue.auto_level = bool(on)
+        self.fill_auto()
+        self.edited.emit(self.cue, True)
 
     def _level_changed(self, v):
         if self._loading or self.cue is None:
@@ -3161,6 +3198,19 @@ class MainWindow(QMainWindow):
         self.black_act = act(m, "Black Screen on Video Screens", self.toggle_black, "Ctrl+B")
         self.black_act.setCheckable(True)
         m.addSeparator()
+        self.a_auto = act(m, "Auto Level (same loudness for every audio cue)",
+                          lambda: self.set_auto_level(self.a_auto.isChecked()))
+        self.a_auto.setCheckable(True)
+        tm = m.addMenu("Auto Level Target")
+        self.auto_target_acts = {}
+        group = QActionGroup(self)
+        for db in media_mod.AUTO_TARGETS:
+            a = act(tm, f"{db:+.0f} dB" if db else "0 dB",
+                    lambda _=False, v=db: self.set_auto_target(v))
+            a.setCheckable(True)
+            group.addAction(a)
+            self.auto_target_acts[db] = a
+        m.addSeparator()
         self.a_netdev = act(m, "Network Devices…", self.edit_network_devices)
         self.a_check = act(m, "Check Show…", self.open_check, "Ctrl+K")
         self.a_lock = act(m, "Show Mode (Lock Editing)", self.toggle_show_mode, "Ctrl+L")
@@ -3390,6 +3440,9 @@ class MainWindow(QMainWindow):
             dur = self.media.duration(ch)
             length = ch.play_length(dur)
             marks, peaks, src, norm = [], None, None, False
+            room = 0.0                     # how much of its start sliding past GO may cut
+            if ch.has_media and length is not None and not ch.path.lower().endswith(tuple(STILL_EXTS)):
+                room = max(0.0, round(length - max(MIN_KEEP, ch.fade_in + ch.fade_out), 3))
             if ch.has_media:
                 end = ch.effective_end(dur)
                 marks = [(m["t"] - ch.start, m.get("name", "")) for m in ch.markers
@@ -3407,12 +3460,14 @@ class MainWindow(QMainWindow):
             if g.is_playlist:
                 lanes.append(Lane(ch.id, f"{k}. {ch.name}", ch.kind, t + ch.delay, length,
                                   ch.fade_in, ch.fade_out, base=t, markers=marks, peaks=peaks,
-                                  src=src, normalize=norm))
+                                  src=src, normalize=norm, start=ch.start, cut_room=room,
+                                  file_dur=dur if room or length else None))
                 t += ch.delay + (length if length is not None else 3.0)
             else:
                 lanes.append(Lane(ch.id, f"{ch.number}  {ch.name}".strip(), ch.kind, ch.delay,
                                   length, ch.fade_in, ch.fade_out, markers=marks, peaks=peaks,
-                                  src=src, normalize=norm))
+                                  src=src, normalize=norm, start=ch.start, cut_room=room,
+                                  file_dur=dur if room or length else None))
         return lanes
 
     def set_lane_delay(self, cue_id: str, value: float, lanes: list):
@@ -3428,6 +3483,41 @@ class MainWindow(QMainWindow):
         child.delay = value
         if self.inspector.cue is child:
             self.inspector.reflect_delay(child)
+        self._cue_edited(child, False)
+
+    def set_lane_slide(self, cue_id: str, value: float, start: float, lanes: list):
+        """A bar was slid past GO (or nudged): its start on the timeline -> the cue's
+        delay, and how much of its beginning is cut -> its Start trim."""
+        child = self.show_.find(cue_id)
+        if child is None or self.show_mode or not child.has_media:
+            return
+        dur = self.media.duration(child)
+        end = child.effective_end(dur)
+        if end is not None:
+            start = min(start, end - max(MIN_KEEP, child.fade_in + child.fade_out))
+        child.start = round(max(0.0, start), 3)
+        g = self.show_.parent_of(cue_id)
+        if g is not None and g.is_playlist:
+            base = next((ln.base for ln in lanes if ln.cue_id == cue_id), 0.0)
+            value = value - base
+        child.delay = round(max(0.0, value), 3)
+        if self.inspector.cue is child:
+            self.inspector.reflect_delay(child)
+            self.inspector._reflect_values()
+            self.inspector._push_wave()
+        self._cue_edited(child, False)
+
+    def set_lane_end(self, cue_id: str, end):
+        """A bar's right edge was dragged in a timeline: the cue's End (None = the file's end)."""
+        child = self.show_.find(cue_id)
+        if child is None or self.show_mode or not child.has_media:
+            return
+        if end is not None:
+            end = round(max(child.start + max(MIN_KEEP, child.fade_in + child.fade_out), end), 3)
+        child.end = end
+        if self.inspector.cue is child:
+            self.inspector._reflect_values()
+            self.inspector._push_wave()
         self._cue_edited(child, False)
 
     def _group_of(self, cue: Cue | None) -> Cue | None:
@@ -3626,6 +3716,9 @@ class MainWindow(QMainWindow):
         self._refresh_then(cue, item)
         level = "silent" if cue.level_db <= -60 else f"{cue.level_db:+.1f} dB" if cue.level_db else "0 dB"
         item.setText(C_LEVEL, level)
+        if cue.kind == "audio":
+            auto = self.auto_gain(cue)
+            item.setToolTip(C_LEVEL, f"Auto level adds {auto[0]:+.1f} dB" if auto else "")
         if cue.is_fade:
             target = cue.stop_target.strip()
             lvl = "silent" if cue.fade_level <= -60 else f"{cue.fade_level:+.1f} dB"
@@ -3863,6 +3956,7 @@ class MainWindow(QMainWindow):
 
     def _populate(self, select_id: str | None = None):
         self._init_show_defaults()
+        self._sync_auto_menu()
         self.tree.clear()
         self.items.clear()
         self._running.clear()                 # rows are new: the next tick repaints what's playing
@@ -3964,6 +4058,95 @@ class MainWindow(QMainWindow):
             self.inspector.set_cue(sel)
         self._tl_refresh()
 
+    # ------------------------------------------------------------ auto level
+
+    def auto_gain(self, cue: Cue) -> tuple[float, str] | None:
+        """What Auto level does to an audio cue: (dB, what held a boost back: "",
+        "peaks" or "max"), or None when it doesn't apply (off, not audio, not measured yet)."""
+        if cue.kind != "audio" or not self.show_.auto_level or not cue.auto_level:
+            return None
+        asset = self.media.audio.get(cue.path)
+        if asset is None or asset.loudness is None:
+            return None
+        return media_mod.auto_gain(asset.loudness, asset.peak, self.show_.auto_target)
+
+    def _auto_db(self, cue: Cue) -> float:
+        auto = self.auto_gain(cue)
+        return auto[0] if auto else 0.0
+
+    def auto_level_text(self, cue: Cue) -> tuple[str, str]:
+        """Short text for the cue panel, and its tooltip."""
+        ref = media_mod.AUTO_REFERENCE_LUFS + self.show_.auto_target
+        how = ("Auto level brings every audio cue to the same loudness "
+               f"({ref:.0f} LUFS with the target at {self.show_.auto_target:+.0f} dB). "
+               "The Level setting adds on top.")
+        if not self.show_.auto_level:
+            return ("off", "Auto level is off for this show: Show ▸ Auto Level turns it on.\n"
+                    + how + "\nUntick Auto to keep this cue as recorded.")
+        if not cue.auto_level:
+            return ("as recorded", "This cue plays as recorded: Auto level leaves it alone.\n" + how)
+        asset = self.media.audio.get(cue.path)
+        if asset is None:
+            return ("measuring…", how)
+        if asset.loudness is None:
+            return ("as recorded", "Couldn't measure this file's loudness (is it silent?), "
+                    "so it plays as recorded.")
+        gain, held = media_mod.auto_gain(asset.loudness, asset.peak, self.show_.auto_target)
+        tip = (f"This file measures {asset.loudness:.1f} LUFS. Auto level plays it at "
+               f"{ref:.0f} LUFS: {gain:+.1f} dB.\n")
+        want = ref - asset.loudness
+        if held == "peaks":
+            tip += (f"It would need {want:+.1f} dB, but its peaks would clip, so the boost stops at "
+                    f"{gain:+.1f} dB. Pick a lower Auto Level Target (Show menu) so every cue "
+                    "has room, or raise its Level yourself.\n")
+        elif held == "max":
+            tip += (f"It would need {want:+.1f} dB; Auto level boosts "
+                    f"{media_mod.AUTO_MAX_BOOST_DB:.0f} dB at most. Raise its Level for the rest.\n")
+        tip += "The Level setting adds on top. Untick Auto to keep this cue as recorded."
+        mark = {"peaks": " (peaks)", "max": " (max)"}.get(held, "")
+        return (f"{gain:+.1f} dB{mark}", tip)
+
+    def _sync_auto_menu(self):
+        if not hasattr(self, "a_auto"):              # menus not built yet
+            return
+        self.a_auto.setChecked(self.show_.auto_level)
+        target = min(media_mod.AUTO_TARGETS, key=lambda v: abs(v - self.show_.auto_target))
+        for db, a in self.auto_target_acts.items():
+            a.setChecked(db == target)
+
+    def set_auto_level(self, on: bool):
+        if self._edit_blocked():
+            self._sync_auto_menu()
+            return
+        self.show_.auto_level = bool(on)
+        self._auto_changed()
+        self.flash("Auto level on: audio cues play at the same loudness." if on else
+                   "Auto level off: audio cues play as recorded.")
+
+    def set_auto_target(self, db: float):
+        if self._edit_blocked():
+            self._sync_auto_menu()
+            return
+        self.show_.auto_target = float(db)
+        self._auto_changed()
+        on = "" if self.show_.auto_level else " (Auto level is off: Show ▸ Auto Level turns it on)"
+        self.flash(f"Auto level target: {db:+.0f} dB{on}")
+
+    def _auto_changed(self):
+        """New Auto level settings: playing audio cues change level now, rows and panel update."""
+        self._sync_auto_menu()
+        for cue in self.show_.all_cues():
+            if cue.kind != "audio":
+                continue
+            g = self.show_.parent_of(cue.id)
+            extra = g.level_db if g is not None else 0.0
+            for eng in self._engines():
+                if eng.is_playing(cue.id):
+                    eng.set_level(cue.id, cue.level_db + extra + self._auto_db(cue))
+            self._refresh_row(cue)
+        self.inspector.fill_auto()
+        self._changed()
+
     def _cue_edited(self, cue: Cue, level_only: bool):
         self._refresh_with_group(cue)
         g = self.show_.parent_of(cue.id)
@@ -3974,11 +4157,11 @@ class MainWindow(QMainWindow):
             if cue.is_group:
                 for ch in cue.children:
                     for eng in self._engines():
-                        eng.set_level(ch.id, ch.level_db + cue.level_db)
+                        eng.set_level(ch.id, ch.level_db + cue.level_db + self._auto_db(ch))
                     self.video.set_level(ch.id, ch.level_db + cue.level_db)
             else:
                 for eng in self._engines():
-                    eng.set_level(cue.id, cue.level_db + extra)
+                    eng.set_level(cue.id, cue.level_db + extra + self._auto_db(cue))
                 self.video.set_level(cue.id, cue.level_db + extra)
         if self._standby() is cue:
             self._current_changed(self.tree.currentItem(), None)
@@ -5237,7 +5420,7 @@ class MainWindow(QMainWindow):
             pairs = [(target, level + (g.level_db if g is not None else 0.0))]
         for c, db in pairs:
             for eng in self._engines():
-                eng.fade_to(c.id, db, fade)
+                eng.fade_to(c.id, db + self._auto_db(c), fade)
             self.video.fade_to(c.id, db, fade)
 
     def _fire_stop(self, cue: Cue, delay: float) -> bool:
@@ -5320,6 +5503,7 @@ class MainWindow(QMainWindow):
             for other in self._engines():           # a cue plays in one place at a time
                 if other is not engine and other.is_playing(cue.id):
                     other.stop_cue(cue.id, 0.03)
+            level += self._auto_db(cue)
             ok = engine.play(cue.id, asset, cue.start, cue.end, level,
                              cue.fade_in, cue.fade_out, outs=outs,
                              from_pos=from_pos, delay=delay, restart=restart)
