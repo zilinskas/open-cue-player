@@ -3,6 +3,7 @@
 Run from the project folder:   python -m tests.test_core
 """
 
+import json
 import os
 import shutil
 import struct
@@ -21,7 +22,7 @@ os.environ["XDG_CACHE_HOME"] = str(TMP / "cache")
 
 from opencue import media                                   # noqa: E402
 from opencue.engine import AudioEngine, db_to_gain           # noqa: E402
-from opencue.model import Cue, Show, group_length, make_show_file  # noqa: E402
+from opencue.model import SHOW_EXT, Cue, Show, group_length, make_show_file  # noqa: E402
 
 RATE = 48000
 
@@ -505,6 +506,82 @@ def test_screen_numbers_for_mpv():
         assert isinstance(mons, list) and all(r > x and b > y for x, y, r, b in mons), mons
         note = f" ({len(mons)} monitor(s) here)"
     print(f"ok  Screen numbers: the menu's screens are matched to mpv's on Windows{note}")
+
+
+def test_markers_and_pin_saved():
+    from opencue.history import describe
+    from opencue.model import clean_markers
+    a = Cue(kind="audio", path=str(TMP / "m.wav"), number="1", name="Song",
+            markers=[{"t": 6, "name": "Out"}, {"t": "2.5"}, {"name": "no time"}, {"t": -1}],
+            pin=True)
+    a.markers = clean_markers(a.markers)
+    assert a.markers == [{"t": 0.0, "name": ""}, {"t": 2.5, "name": ""}, {"t": 6.0, "name": "Out"}]
+    assert a.marker_times() == [0.0, 2.5, 6.0]
+    show = Show(cues=[a])
+    before = show.snapshot()
+    f = TMP / "Markers" / ("Markers" + SHOW_EXT)
+    show.write(str(f))
+    back = Show.read(str(f))
+    assert back.cues[0].markers == a.markers and back.cues[0].pin is True
+    # an older show (no markers, no pin) still opens; bad markers are dropped
+    data = json.loads(show.to_json(None))
+    del data["cues"][0]["markers"], data["cues"][0]["pin"]
+    old = Show.from_data(data, Path("/"), None)
+    assert old.cues[0].markers == [] and old.cues[0].pin is False
+    data["cues"][0]["markers"] = "junk"
+    assert Show.from_data(data, Path("/"), None).cues[0].markers == []
+    a.markers = a.markers[1:]
+    assert describe(before, show.snapshot()) == "edit cue 1 (markers)"
+    print("ok  Markers and pin: saved in the show, cleaned up, named in Undo")
+
+
+def test_stereo_waveform():
+    rate = 48000
+    t = np.arange(rate * 3) / rate
+    left = (0.5 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+    w = media.compute_wave(np.stack([left, np.zeros_like(left)], 1), rate)
+    assert w.shape == (media.WAVE_MIN, 2, 3)                 # short file: the minimum detail
+    assert abs(w[:, 0, 0].min() + 0.5) < 1e-3 and abs(w[:, 0, 1].max() - 0.5) < 1e-3
+    assert abs(float(np.median(w[:, 0, 2])) - 0.5 / np.sqrt(2)) < 0.01     # RMS of a sine
+    assert not w[:, 1].any()                                  # right: silence
+    assert media.compute_wave(np.zeros((5, 2), np.float32), rate).shape == (5, 2, 3)
+    long = media.compute_wave(np.zeros((rate * 60, 2), np.float32), rate)
+    assert len(long) == 60 * media.WAVE_PER_SEC
+    # saved next to the decode, and made again if missing (caches from before 0.15)
+    p = str(TMP / "stereo.wav")
+    sf.write(p, np.stack([left, left * 0.25], 1), rate)
+    a = media.load_audio(p, rate)
+    assert a.wave is not None and a.wave.shape[1:] == (2, 3)
+    assert abs(float(a.wave[:, 1, 1].max()) - 0.125) < 2e-3
+    files = list(media.cache_dir().glob("*.wave.npy"))
+    assert files
+    for f in files:
+        f.unlink()
+    again = media.load_audio(p, rate)
+    assert np.array_equal(again.wave, a.wave) and list(media.cache_dir().glob("*.wave.npy"))
+    print("ok  Stereo waveform: min / max / RMS per channel, cached, made again for old caches")
+
+
+def test_looks_complete():
+    try:
+        from PySide6.QtGui import QColor
+        from opencue import theme
+    except ImportError as e:       # a build machine without Qt's graphics libraries (libEGL)
+        print(f"skip looks check (Qt's graphics libraries can't load here: {e})")
+        return
+    keys = set(theme.THEMES["dark"])
+    for look, colors in theme.THEMES.items():
+        assert set(colors) == keys, (look, keys ^ set(colors))
+        for role, value in colors.items():
+            if value:
+                assert QColor(value.split("/")[0]).isValid(), (look, role, value)
+    assert set(theme.LOOKS) == set(theme.THEMES)
+    fonts = {f.name for f in theme.FONT_DIR.glob("*.ttf")}
+    assert {"AtkinsonHyperlegible-Regular.ttf", "AtkinsonHyperlegible-Bold.ttf",
+            "AtkinsonHyperlegibleMono-Regular.ttf"} <= fonts, fonts
+    assert (theme.FONT_DIR / "OFL.txt").is_file()
+    assert theme.valid("nope") == "dark" and theme.valid_scale(160) == 150
+    print("ok  Looks: every look has every color, the High contrast fonts are there")
 
 
 if __name__ == "__main__":

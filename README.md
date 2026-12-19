@@ -1,15 +1,106 @@
-# Open Cue Player — prototype 0.13.1
+# Open Cue Player — prototype 0.15.1
 
 A simple, free cue player for theater, cabaret and schools.
-Space fires the next cue, Esc stops everything. Audio and video cues, fades,
-drag-to-trim on the waveform, group cues, auto-follow, and a picker for each
-cue's output or screen.
+Space fires the next cue, Shift+Space fades out what's playing and fires
+the next cue, Esc stops everything. Audio and video cues, fades,
+drag-to-trim on the waveform, markers, group cues with a Timeline window,
+auto-follow, and a picker for each cue's output or screen.
 
 Runs on Linux, macOS and Windows. Downloads for every version are on the
 [Releases page](https://github.com/JPP-NYC/open-cue-player/releases/latest):
 the Linux zip, `OpenCuePlayer-…-mac.zip` and `OpenCuePlayer-…-windows.zip`.
 Linux is the most tested; the Mac and Windows versions are new (see
 "Install" below).
+
+## Fixed in 0.15.1
+
+- **The waveform's scale is readable again.** With the start of a cue at the
+  very beginning of the file, the yellow start handle and the fade-in square
+  covered the 1.0 / 0 / −1.0 numbers on the left. The numbers now sit clear
+  of the handles, in every look and text size.
+
+## What's new in 0.15: three looks, new waveforms, a clearer top of the window
+
+- **Three looks**, picked in **View ▸ Look**, in File ▸ Settings, or with the
+  buttons at the right of the menu bar. The change is instant, even during
+  the show, and it's remembered.
+  - **Dark**: the usual look, tidied up. A cue that plays is blue, a cue that
+    fades out is orange, and the cue on standby is amber: colors that people
+    with color blindness can tell apart.
+  - **Booth**: nothing bright on the screen, so the operator's eyes stay used
+    to the dark. Amber text, dim GO and STOP.
+  - **High contrast**: black and white, thick borders, and Atkinson
+    Hyperlegible, a font made for people with low vision.
+- **Text size**: 100 % to 200 % (View ▸ Text Size, or **Ctrl+=** and
+  **Ctrl+-**). Everything grows, not just the cue list.
+- **NOW PLAYING and STANDBY**: the top of the window is now two boxes.
+  - **NOW PLAYING** (blue): the cue that is sounding, with the time left in
+    big numbers and its waveform as the progress bar, then the other cues
+    playing.
+  - **STANDBY** (amber): the cue GO fires next, its notes, and a line with
+    its type, output, length and fades.
+  - GO and STOP show their keys (Space, Esc). The tool buttons moved under
+    the two boxes.
+- **Waveforms like an audio editor** in the cue panel: left and right one
+  above the other (one lane for a mono file), the peaks in a darker color
+  with the RMS (the loudness you hear) lighter inside, a 1.0 / 0 / −1.0 scale
+  on the side.
+  - **Zoom**: the − / + / Fit buttons above the waveform, or **Ctrl+wheel** on
+    it (around the mouse). Zoomed in, the wheel moves along the file and the
+    view follows the playhead. All the way in, it draws the samples
+    themselves, to trim on the exact spot.
+  - The first time a file is shown after the update, the app makes its new
+    picture from the sound it already decoded: nothing is decoded again.
+- **States in words, not only colors.** The Status column says
+  "▶ Playing", "↘ Fading out", "→ Standby", "○ Ready" or "⚠" and the problem,
+  so no one has to rely on telling colors apart. Playing rows are in bold.
+
+## What came in 0.14: markers, the playing strip, the Timeline window
+
+- **Markers on the waveform**
+  ([issue #9](https://github.com/JPP-NYC/open-cue-player/issues/9)).
+  Pink lines that mark spots in a file: a hit, a cue line, where the lights go.
+  - Add one with **M** (or the ◆ Marker button): while the cue plays it goes
+    where the red playhead is, so you can tap M on the beat; otherwise it goes
+    at the green point. Or right-click the waveform ▸ Add marker here.
+  - Drag a marker to move it. Double-click it to type its exact time and give
+    it a name. Right-click it to delete it, or to delete all the markers.
+  - Click a marker to listen from it (it sets the green point).
+  - Markers are saved with the show, undo like any edit, and show on the
+    cue's bar in group timelines.
+- **The playing strip**
+  ([issue #10](https://github.com/JPP-NYC/open-cue-player/issues/10)).
+  At the top of the window (in the NOW PLAYING box since 0.15), a waveform of
+  the cue that is playing, with its playhead, its markers and the time left. After GO the cue list moves on,
+  but the strip stays on the earliest cue still playing. Tick **Pin at top**
+  in a cue's panel to keep that cue on the strip until it ends, whatever
+  starts after it.
+- **Timeline window** (Show ▸ Timeline Window, Ctrl+Shift+T, or the button in
+  a group's panel). A group's cues side by side in a big window you can put on
+  another screen:
+  - each cue is a full clip, with its waveform, its fade-in, hold and
+    fade-out, and its markers;
+  - every cue starts at its own time after GO, at the left edge of its bar:
+    the order of the rows changes nothing;
+  - Network and MIDI cues are diamonds where they fire, so light cues can be
+    lined up with the music;
+  - a dragged cue snaps to the other cues' starts and ends, to their markers
+    and to the green point (Shift = fine steps, no snapping);
+  - zoom with − / + / Fit or Ctrl+wheel; Space and Esc work in this window too.
+  - It follows the cue list: select a group, or a cue in one, and it shows that
+    group. Select a cue outside any group and it keeps the last group.
+  The small timeline in a group's panel also draws Network and MIDI cues as
+  moments now (they used to look like clips that never ended).
+
+## What came in 0.13.2: Fade & GO
+
+- **Shift+Space = Fade & GO.** Everything that's playing fades out while
+  the cue at the GO marker starts: a crossfade in one key. The fade takes
+  2 s by default (File ▸ Settings ▸ Fade & GO fade), separate from Esc.
+  Shift+click on the GO button does the same, and so does Shift with the
+  other GO keys (Enter, Page Down). It's in the Show menu too.
+- Like Esc, the cues that fade out don't start their ↓ next cue when they
+  end, and cues still waiting in their delay are cancelled.
 
 ## Fixed in 0.13.1
 
@@ -174,7 +265,7 @@ Linux is the most tested; the Mac and Windows versions are new (see
   unlocking, and it stays on if the app is restarted.
 - **Notes, colors and flags.**
   - **Notes** box at the bottom of the cue panel. The notes of the cue on
-    stand-by show under NEXT, and a ✎ in the list marks cues with notes
+    standby show in the STANDBY box, and a ✎ in the list marks cues with notes
     (hover the name to read them).
   - **Color** picker next to the name (or right-click ▸ Color, for several
     cues at once): a color strip at the start of the row.
@@ -374,16 +465,24 @@ networks if you use OSC.
 - **Add cues:** drag audio or video files (or a whole folder) into the cue list.
 - **GO:** press **Space**. The cue marked ▶ plays and the marker moves down.
   Click any cue (or use the arrow keys) to choose what plays next.
+- **Fade & GO:** **Shift+Space** fades out everything playing (2 s by
+  default) while the cue marked ▶ starts.
 - **Stop:** **Esc** fades everything out (1 s by default).
   **Esc twice** stops instantly.
 - **Edit a cue:** select it and use the panel at the bottom.
   - Drag the **yellow markers** on the waveform to set start and end.
+    **Ctrl+wheel** (or − / + / Fit) zooms in to trim precisely.
   - Drag the **white squares** to set the fade-in and fade-out.
   - **Click** the waveform to set the green **listening point**, then ▶ Play
     to hear your edit from there. Double-click plays straight away.
+  - **M** adds a pink **marker** (at the playhead while it plays, otherwise at
+    the green point). Drag it to move it, double-click it to name it,
+    right-click to delete it.
   - Or type exact values in the boxes. Your original files are never changed.
 - **Try a cue without moving the GO marker:** ▶ Play (Ctrl+P). Set an
   audition output in Settings to hear it on headphones only.
+- **Groups:** Show ▸ Timeline Window (Ctrl+Shift+T) shows a group's cues
+  side by side, big. Drag a cue to change when it starts after GO.
 - **Before the show:** Show ▸ Check Show (Ctrl+K), then Show Mode (Ctrl+L).
 - **Output / Screen:** the picker in the cue panel. "Use for all audio cues"
   (or "all video cues") applies it to every cue of that kind, and to new ones.
@@ -415,10 +514,16 @@ Press **F1** in the app for all keyboard shortcuts.
 - **Outputs to use:** how many outputs of your interface the cues can pick
   from. Keep 2 with "System default".
 - **Buffer size:** 512 is a good start. If you hear crackles, use 1024.
+- **Fade & GO fade:** how long Shift+Space takes to fade out what's
+  playing (2 s).
 - **Double-GO protection:** a second Space within 0.3 s is ignored.
 - **Keep a black screen up between video cues:** off by default (the video
   window closes). Turn it on when a projector is in the room.
-- **Show video in a window:** for testing on one monitor.
+- **Show video in a window:** for testing on one monitor. It's on by itself
+  with a single monitor and off as soon as a second screen is connected,
+  until you change it. In a window, the Screen picked for each cue isn't used.
+- **Look and Text size:** Dark, Booth or High contrast, and 100 % to 200 %.
+  Also in the View menu, which works in Show Mode too.
 
 ## Limits of this prototype
 
@@ -455,7 +560,8 @@ self-test lists what the player found:
 
 The window tests need a display (or `xvfb-run -a`): `tests.test_ui`,
 `tests.test_show_tools`, `tests.test_playlist`, `tests.test_show_control`,
-`tests.test_video_editor`, and `tests.test_video <a bright video file>`.
+`tests.test_video_editor`, `tests.test_markers_timeline`, `tests.test_looks`, and
+`tests.test_video <a bright video file>`.
 `OPENCUE_VIDEO=embedded` runs them with the Mac way of showing video.
 
 The Mac and Windows builds are made by `.github/workflows/build.yml`
@@ -467,6 +573,10 @@ GPL-3.0 (GNU General Public License, version 3). Anyone may use, study,
 change and share Open Cue Player for free. Anyone who hands out a changed
 version must share its source code under the same license. The full text is
 in the `LICENSE` file.
+
+The High contrast look uses the Atkinson Hyperlegible fonts (Braille
+Institute of America), which come with the app under the SIL Open Font
+License 1.1: see `opencue/fonts/OFL.txt`.
 
 ## Trademarks
 
