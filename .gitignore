@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.python-version
 
 # Shows and their media: these stay on your computer, never on GitHub
 *.ocshow
