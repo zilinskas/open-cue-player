@@ -102,6 +102,10 @@ jobs:
         if: success() || failure()
         run: xvfb-run -a python -m tests.test_fade_others
 
+      - name: Decoded-audio cache (size, limit, clear)
+        if: success() || failure()
+        run: xvfb-run -a python -m tests.test_cache
+
       - name: Video output
         if: success() || failure()
         run: xvfb-run -a python -m tests.test_video ../scratch/white.mp4
