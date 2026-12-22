@@ -77,7 +77,6 @@ jobs:
           - name: Windows
             os: windows-latest
     env:
-      GH_TOKEN: ${{ github.token }}
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       PYTHONUTF8: "1"
 
