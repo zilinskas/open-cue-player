@@ -31,6 +31,9 @@ jobs:
   # Runs the updater (uv, gh, git) with a token that can only read, and hands
   # the changes on as a patch. Nothing downloaded here gets a token that can write.
   look:
+    # Only from the default branch: a run started on another branch would run
+    # that branch's code, and hand its patch to the job below that can write.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: read
