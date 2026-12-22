@@ -34,11 +34,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
@@ -56,7 +56,7 @@ jobs:
           unzip -l "dist/open-cue-player-$V.zip" | tail -1
 
       - name: Keep the zip with this run
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: OpenCuePlayer-Linux
           path: dist/open-cue-player-*.zip
@@ -81,11 +81,11 @@ jobs:
       PYTHONUTF8: "1"
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
 
@@ -101,13 +101,19 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}      # gh downloads them; this token can only read
+          # a release must use the pinned, checksummed files (packaging/windows-libs.json)
+          OPENCUE_REQUIRE_PINS: ${{ (github.event_name == 'release' || inputs.release_tag) && '1' || '' }}
         run: |
           python packaging/fetch_windows_libs.py build/bin
           echo "HELPERS=$(for f in build/bin/*; do printf -- '--binary %s ' "$f"; done)" >> "$GITHUB_ENV"
 
-      - name: Python parts
+      # Exact versions with checksums (packaging/requirements-build.txt), so every
+      # build of the same code contains the same parts and a changed download stops
+      # the build. Refresh them with packaging/update_pins.py.
+      - name: Python parts (pinned)
         shell: bash
-        run: python -m pip install -r requirements.txt python-rtmidi pyinstaller
+        run: |
+          python -m pip install --require-hashes --only-binary ":all:" -r packaging/requirements-build.txt
 
       - name: Core tests
         shell: bash
@@ -136,7 +142,7 @@ jobs:
         run: python packaging/check_app.py --video
 
       - name: Keep the zip with this run
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
           name: OpenCuePlayer-${{ runner.os }}
           path: |
@@ -153,7 +159,7 @@ jobs:
       contents: write
     steps:
       - name: Get the zips from the jobs above
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
           path: zips
 

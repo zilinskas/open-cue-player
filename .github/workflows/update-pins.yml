@@ -1,0 +1,144 @@
+# Once a month, looks for newer versions of the parts the release build pins
+# (Python packages, libmpv and ffmpeg for Windows) and, if there are any, opens a
+# pull request with the new versions and checksums, for a person to review and
+# merge. It never merges anything itself. Run it any time from the Actions tab.
+#
+# Updates to the GitHub Actions themselves are listed in the pull request, not
+# made: GitHub's token here isn't allowed to change workflow files. Apply them
+# with "python packaging/update_pins.py actions" on a computer.
+#
+# For the pull request to be opened, Settings > Actions > General must allow
+# "GitHub Actions to create ... pull requests". Without it, an issue with a
+# link to the branch is opened instead, or, if issues are off, the run fails
+# (so GitHub emails the owner) with the link in its log.
+#
+# The pins/monthly-update branch belongs to this workflow: each run replaces it.
+
+name: Update pinned build parts
+
+on:
+  schedule:
+    - cron: "0 15 1 * *"        # the 1st of each month, 9 AM in Chicago (CST)
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update-pins
+  cancel-in-progress: false
+
+jobs:
+  # Runs the updater (uv, gh, git) with a token that can only read, and hands
+  # the changes on as a patch. Nothing downloaded here gets a token that can write.
+  look:
+    # Only from the default branch: a run started on another branch would run
+    # that branch's code, and hand its patch to the job below that can write.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: uv (makes the Python pins), pinned with checksums
+        run: python -m pip install --require-hashes -r packaging/requirements-tools.txt
+
+      - name: Look for newer versions
+        env:
+          GH_TOKEN: ${{ github.token }}      # gh reads the releases; this token can only read
+        run: |
+          mkdir -p "$RUNNER_TEMP"/out
+          python packaging/update_pins.py python windows
+          python packaging/update_pins.py actions --report | tee "$RUNNER_TEMP"/out/actions.txt
+          git add -A packaging
+          git diff --cached --binary -- packaging > "$RUNNER_TEMP"/out/pins.patch
+          git diff --cached --stat -- packaging > "$RUNNER_TEMP"/out/stat.txt
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: pins
+          path: ${{ runner.temp }}/out/
+
+  # Applies that patch and opens the pull request. Runs nothing from outside
+  # (only git and gh, which GitHub's machines have).
+  propose:
+    needs: look
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # push the pins/monthly-update branch
+      pull-requests: write     # open its pull request
+      issues: write            # ... or an issue, if pull requests aren't allowed
+      actions: write           # start the Tests workflow on the branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: pins/monthly-update
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: true     # needed: this job pushes the pins branch
+
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: pins
+          path: ${{ runner.temp }}/out
+
+      - name: Open a pull request if anything changed
+        run: |
+          if [ ! -s "$RUNNER_TEMP"/out/pins.patch ]; then
+            echo "Everything is already up to date."
+            exit 0
+          fi
+          # only the pin files may change
+          if git apply --numstat "$RUNNER_TEMP"/out/pins.patch | awk '{print $3}' | grep -vE '^packaging/(requirements-build\.txt|windows-libs\.json)$'; then
+            echo "::error::The patch touches files other than the pins; not using it."
+            exit 1
+          fi
+          git apply --index "$RUNNER_TEMP"/out/pins.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git commit -m "Update pinned build parts ($(date -u +%Y-%m))"
+          git push --force origin "$BRANCH"
+
+          {
+            echo "Monthly refresh of the exact versions and checksums the release build uses."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP"/out/stat.txt
+            echo '```'
+            echo
+            echo "Before merging: check the Tests run on this branch, and ideally run"
+            echo "\"Release downloads\" (Actions tab) on it to try the Mac and Windows builds."
+            if [ -s "$RUNNER_TEMP"/out/actions.txt ]; then
+              echo
+              echo "Newer GitHub Actions (not changed here; run \`python packaging/update_pins.py actions\` to apply):"
+              echo '```'
+              cat "$RUNNER_TEMP"/out/actions.txt
+              echo '```'
+            fi
+          } > ../body.md
+
+          # pushes made with this token don't start other workflows, so start the tests
+          gh workflow run tests.yml --ref "$BRANCH" || true
+
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            echo "The pull request is already open; its branch was updated."
+          elif ! gh pr create --head "$BRANCH" --base "$BASE" \
+                 --title "Update pinned build parts ($(date -u +%Y-%m))" --body-file ../body.md; then
+            URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$BRANCH?expand=1"
+            { cat ../body.md; echo; echo "Open the pull request: $URL"; } > ../issue.md
+            cat ../issue.md >> "$GITHUB_STEP_SUMMARY"
+            if ! gh issue create --title "Pinned build parts have updates ($(date -u +%Y-%m))" \
+                   --body-file ../issue.md; then
+              # neither is allowed here: fail, so GitHub emails the owner, with the link above
+              echo "::error::Updates are on the $BRANCH branch; open the pull request: $URL"
+              exit 1
+            fi
+          fi

@@ -1,0 +1,4 @@
+# uv, which packaging/update_pins.py uses. Exact version + checksums in
+# requirements-tools.txt; after changing the version here, run:
+#     uv pip compile --universal --python-version 3.12 --generate-hashes packaging/requirements-tools.in -o packaging/requirements-tools.txt
+uv==0.14.0

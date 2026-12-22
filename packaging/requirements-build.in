@@ -1,0 +1,6 @@
+# What the Mac and Windows apps are built from. The exact versions, with their
+# checksums, are in requirements-build.txt: refresh it with
+#     python packaging/update_pins.py python
+-r ../requirements.txt
+python-rtmidi
+pyinstaller
