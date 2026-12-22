@@ -28,7 +28,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  update:
+  # Runs the updater (uv, gh, git) with a token that can only read, and hands
+  # the changes on as a patch. Nothing downloaded here gets a token that can write.
+  look:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: uv (makes the Python pins), pinned with checksums
+        run: python -m pip install --require-hashes -r packaging/requirements-tools.txt
+
+      - name: Look for newer versions
+        env:
+          GH_TOKEN: ${{ github.token }}      # gh reads the releases; this token can only read
+        run: |
+          mkdir -p "$RUNNER_TEMP"/out
+          python packaging/update_pins.py python windows
+          python packaging/update_pins.py actions --report | tee "$RUNNER_TEMP"/out/actions.txt
+          git add -A packaging
+          git diff --cached --binary -- packaging > "$RUNNER_TEMP"/out/pins.patch
+          git diff --cached --stat -- packaging > "$RUNNER_TEMP"/out/stat.txt
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: pins
+          path: ${{ runner.temp }}/out/
+
+  # Applies that patch and opens the pull request. Runs nothing from outside
+  # (only git and gh, which GitHub's machines have).
+  propose:
+    needs: look
     runs-on: ubuntu-latest
     permissions:
       contents: write          # push the pins/monthly-update branch
@@ -42,25 +79,23 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
         with:
-          python-version: "3.12"
-
-      - name: uv (makes the Python pins)
-        run: python -m pip install "uv==0.11.32"
-
-      - name: Look for newer versions
-        run: |
-          python packaging/update_pins.py python windows
-          python packaging/update_pins.py actions --report | tee ../actions.txt
+          name: pins
+          path: ${{ runner.temp }}/out
 
       - name: Open a pull request if anything changed
         run: |
-          git add -A packaging
-          if git diff --cached --quiet; then
+          if [ ! -s "$RUNNER_TEMP"/out/pins.patch ]; then
             echo "Everything is already up to date."
             exit 0
           fi
+          # only the pin files may change
+          if git apply --numstat "$RUNNER_TEMP"/out/pins.patch | awk '{print $3}' | grep -vE '^packaging/(requirements-build\.txt|windows-libs\.json)$'; then
+            echo "::error::The patch touches files other than the pins; not using it."
+            exit 1
+          fi
+          git apply --index "$RUNNER_TEMP"/out/pins.patch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
@@ -71,16 +106,16 @@ jobs:
             echo "Monthly refresh of the exact versions and checksums the release build uses."
             echo
             echo '```'
-            git diff --stat HEAD~1
+            cat "$RUNNER_TEMP"/out/stat.txt
             echo '```'
             echo
             echo "Before merging: check the Tests run on this branch, and ideally run"
             echo "\"Release downloads\" (Actions tab) on it to try the Mac and Windows builds."
-            if [ -s ../actions.txt ]; then
+            if [ -s "$RUNNER_TEMP"/out/actions.txt ]; then
               echo
               echo "Newer GitHub Actions (not changed here; run \`python packaging/update_pins.py actions\` to apply):"
               echo '```'
-              cat ../actions.txt
+              cat "$RUNNER_TEMP"/out/actions.txt
               echo '```'
             fi
           } > ../body.md
