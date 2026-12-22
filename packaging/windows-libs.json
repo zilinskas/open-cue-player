@@ -1,0 +1,14 @@
+{
+  "libmpv": {
+    "repo": "shinchiro/mpv-winbuild-cmake",
+    "tag": "20261210",
+    "asset": "mpv-dev-x86_64-20261210-git-afd386480c.7z",
+    "sha256": "9f7cb0c52e4e1297aa5ab2e33fe59273b81646a8d93b9361042d8d4c875d3af5"
+  },
+  "ffmpeg": {
+    "repo": "BtbN/FFmpeg-Builds",
+    "tag": "autobuild-2026-12-22-12-44",
+    "asset": "ffmpeg-n9.1-55-g7b14643730-win64-gpl-shared-9.1.zip",
+    "sha256": "3040a89fdac6a629656d23e6f87e3e19564e4cb5a1e6ce8f69e6aa80f4a752f6"
+  }
+}
