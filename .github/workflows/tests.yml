@@ -102,13 +102,17 @@ jobs:
         if: success() || failure()
         run: xvfb-run -a python -m tests.test_theater
 
+      - name: Decoded-audio cache (size, limit, clear)
+        if: success() || failure()
+        run: xvfb-run -a python -m tests.test_cache
+
       - name: Fade out other audio, Fade & GO button
         if: success() || failure()
         run: xvfb-run -a python -m tests.test_fade_others
 
-      - name: Decoded-audio cache (size, limit, clear)
+      - name: UNDO (take back the last GO or STOP)
         if: success() || failure()
-        run: xvfb-run -a python -m tests.test_cache
+        run: xvfb-run -a python -m tests.test_undo_go ../scratch/white.mp4
 
       - name: Video output
         if: success() || failure()
