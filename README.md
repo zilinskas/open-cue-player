@@ -1,4 +1,4 @@
-# Open Cue Player — prototype 0.18.4
+# Open Cue Player — prototype 0.18.5
 
 A simple, free cue player for theater, cabaret and schools.
 Space fires the next cue, Shift+Space fades out what's playing and fires
@@ -13,7 +13,7 @@ the Linux zip, `OpenCuePlayer-…-mac.zip` and `OpenCuePlayer-…-windows.zip`.
 Linux is the most tested; the Mac and Windows versions are new (see
 "Install" below).
 
-## New in 0.18.4: VIDEO OUT, clearer groups, Check for Updates
+## New in 0.18.5: VIDEO OUT, clearer groups, Check for Updates
 
 - **VIDEO OUT** (Mac only for now): a box at the bottom right shows a small
   copy of the picture on the video screen, fades and black included. Choose how
@@ -44,6 +44,32 @@ For people who build the app: the Mac and Windows builds use exact versions with
 checksums (except mpv and ffmpeg on the Mac, which come from Homebrew), a monthly
 job proposes updates to them, and the build jobs can only read the repository.
 The menus are now tested on Windows and a Mac too.
+
+## New in 0.18.4: Shift+wheel, right-click Copy / Paste, GO that stays while editing
+
+- **Shift+wheel slides left and right**, **Ctrl+wheel zooms**, everywhere
+  there's a timeline: a group's timeline (cue panel and Timeline window) and a
+  cue's waveform.
+- **Right-click a lane** in a group's timeline, or a cue's waveform: Copy,
+  Paste after it, and Duplicate that cue (Paste and Duplicate are locked in
+  Show Mode, Copy isn't). A lane's menu also has "Play this cue".
+- New setting, File ▸ Settings ▸ Stand by: **"While editing (not in Show
+  Mode), GO plays the cue at the marker and the marker stays on it."** Space
+  then plays the cue you're trimming again and again, and the marker doesn't
+  move on when it ends either. In Show Mode GO always moves on. **On to begin
+  with** (edit mode means edit mode): untick it to have GO move on while
+  editing too, as before.
+
+## Fixed in 0.18.4: copy the lane you're working on
+
+- In a group's timeline (the cue panel or the Timeline window), **dragging a
+  lane highlights it** but leaves the group selected in the cue list. Ctrl+D
+  then duplicated the whole group into a new one. Now Ctrl+C, Ctrl+V and
+  Ctrl+D act on the **highlighted lane**: the copy goes in the same group, the
+  group's timeline stays on screen, and the copy is highlighted there, ready
+  to drag or nudge. Ctrl+D again copies the copy, end to end.
+- Clicking the group's own row in the cue list clears the highlight, so
+  Ctrl+D there still duplicates the whole group.
 
 ## New in 0.18.3: Copy, Paste and Duplicate cues
 
