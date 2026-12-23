@@ -1,4 +1,4 @@
-# Open Cue Player — prototype 0.18.1
+# Open Cue Player — prototype 0.18.3
 
 A simple, free cue player for theater, cabaret and schools.
 Space fires the next cue, Shift+Space fades out what's playing and fires
@@ -12,6 +12,46 @@ Runs on Linux, macOS and Windows. Downloads for every version are on the
 the Linux zip, `OpenCuePlayer-…-mac.zip` and `OpenCuePlayer-…-windows.zip`.
 Linux is the most tested; the Mac and Windows versions are new (see
 "Install" below).
+
+## New in 0.18.3: Copy, Paste and Duplicate cues
+
+- **Ctrl+C** copies the selected cue(s), **Ctrl+V** pastes them after the
+  selected cue (in its group, if it's in one), **Ctrl+D** duplicates without
+  touching what was copied. Also in the Edit menu and the right-click menu.
+- A copy keeps everything: the file, the trims, fades, level, markers, color
+  and notes. It gets a new number, and no hotkey or MIDI trigger, so one key
+  never fires two cues. A copied group comes with copies of its cues.
+- **Loops and echoes in a group:** a copy of a cue in a group that starts all
+  together lands **right where the original ends**, so Ctrl+D a few times
+  makes a loop of that piece. Slide a copy back over the original for an echo:
+  give each copy a little less level than the one before (e.g. 0.3 s later at
+  −6 dB, 0.6 s later at −12 dB). Copies in the same group play together; they
+  never fade each other out. In a playlist the copy keeps its delay, since the
+  cues play one after another.
+- Ctrl+Z takes a paste back. Show Mode locks Paste and Duplicate (Copy still
+  works). In a text field, Ctrl+C and Ctrl+V copy and paste text as usual.
+
+## New in 0.18.2: the remote on your phone, like an app
+
+- **QR code:** with the web remote on (File ▸ Settings ▸ Web remote),
+  **Show ▸ Web Remote and Stage Display** shows a QR code. Point a phone's
+  camera at it and the remote opens: no address to type. When a PIN is set,
+  the code has it in it, so the phone doesn't ask.
+- **An icon on the home screen:** on the phone, **Share ▸ Add to Home
+  Screen** (iPhone, Safari) or **⋮ ▸ Add to Home screen** (Android, Chrome)
+  puts an "OCP Remote" icon there. On an iPhone it opens full screen, with no
+  browser bars, like an app. On Android it opens in Chrome (a full-screen app
+  needs a secure https address, and the remote is plain http on the show's
+  network).
+- **The Cart on the phone:** cues with **In cart** ticked get big buttons
+  under STOP on the remote, with their color and the time left. A tap plays the
+  cue (the GO marker stays put), a tap on a playing button stops it, as in the
+  Cart window. The phone can only play cues that are in the Cart.
+- The phone's screen still goes to sleep on its own: during a show, set its
+  Auto-Lock (iPhone) or Screen timeout (Android) longer.
+- New: the small `segno` package makes the QR code. The Mac and Windows apps
+  include it; with the Linux zip, `./run.sh` installs it the first time it
+  starts.
 
 ## New in 0.18.1: line up a group's cues right in the cue panel
 
@@ -795,7 +835,11 @@ Press **F1** in the app for all keyboard shortcuts.
 - QLab import: MIDI, OSC, light, network and script cues aren't imported
   yet, nor fades of video size or opacity.
 - The web remote is plain HTTP on the local network: use the PIN and the
-  "Accept control from" list, and keep it on the show's own network.
+  "Accept control from" list, and keep it on the show's own network. The QR
+  code shows the PIN to anyone who can see the screen, and an address with
+  the PIN in it can be passed on. Because it isn't https, Android opens the
+  home-screen icon in Chrome rather than full screen, and the page can't keep
+  the phone awake.
 - Mac and Windows: new in 0.13 and not yet tried in a real show. The Mac
   version needs macOS 15 and an Apple silicon Mac. Running from the source
   code on Mac or Windows works but needs Python 3.12 or newer, libmpv and ffmpeg installed
@@ -827,7 +871,7 @@ The window tests need a display (or `xvfb-run -a`): `tests.test_ui`,
 `tests.test_show_tools`, `tests.test_playlist`, `tests.test_show_control`,
 `tests.test_video_editor`, `tests.test_markers_timeline`, `tests.test_looks`,
 `tests.test_auto_level`, `tests.test_pause`, `tests.test_slide`, `tests.test_theater`,
-`tests.test_group_look`, `tests.test_undo_go [a video file]`,
+`tests.test_group_look`, `tests.test_copy_paste`, `tests.test_undo_go [a video file]`,
 `tests.test_video_preview <a bright video file>`, and `tests.test_video <a bright video file>`.
 `OPENCUE_VIDEO=embedded` runs them with the Mac way of showing video.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import os
 import random
 import re
@@ -2973,9 +2974,10 @@ class SettingsDialog(QDialog):
                                    "its address: /stage?pin=…")
         form.addRow("PIN", self.remote_pin)
         web_hint = QLabel(f"On a phone or tablet on the same network, open "
-                          f"<b>http://{ip}:{settings.remote_port}/</b> for GO / STOP / PAUSE, or "
-                          f"<b>/stage</b> on any screen for a big clock, what's playing, what's next "
-                          f"and its notes (Show ▸ Web Remote and Stage Display).")
+                          f"<b>http://{ip}:{settings.remote_port}/</b> for GO / STOP / PAUSE and "
+                          f"the Cart, or <b>/stage</b> on any screen for a big clock, what's "
+                          f"playing, what's next and its notes. Show ▸ Web Remote and Stage "
+                          f"Display shows a QR code the phone's camera opens the remote from.")
         web_hint.setTextFormat(Qt.TextFormat.RichText)
         web_hint.setWordWrap(True)
         set_role(web_hint, "dim")
@@ -3097,6 +3099,25 @@ def local_ip() -> str:
             return sk.getsockname()[0]
     except OSError:
         return "127.0.0.1"
+
+
+def qr_pixmap(matrix: list[list[bool]], module_px: int = 6, dpr: float = 1.0):
+    """A QR code (rows of dark / light modules) as a crisp black-on-white
+    picture with the 4-module quiet zone scanners need, whatever the look."""
+    from PySide6.QtGui import QImage, QPixmap
+    quiet = 4
+    n = len(matrix) + 2 * quiet
+    img = QImage(n, n, QImage.Format.Format_RGB32)
+    img.fill(0xFFFFFFFF)
+    for y, row in enumerate(matrix):
+        for x, dark in enumerate(row):
+            if dark:
+                img.setPixel(x + quiet, y + quiet, 0xFF000000)
+    side = round(n * module_px * max(1.0, dpr))
+    pix = QPixmap.fromImage(img.scaled(side, side, Qt.AspectRatioMode.IgnoreAspectRatio,
+                                       Qt.TransformationMode.FastTransformation))
+    pix.setDevicePixelRatio(max(1.0, dpr))
+    return pix
 
 
 class NetworkDialog(QDialog):
@@ -3390,6 +3411,7 @@ class MainWindow(QMainWindow):
         self._screens_seen = len(QApplication.screens())   # the most connected so far
         self._screens_lost: list[int] = []            # video screens unplugged since (banner is up)
         self.history = History()
+        self._clipboard: list = []               # Edit ▸ Copy: copies of cues, for Paste
         self.undo_timer = QTimer(self)           # quick bursts of edits = one undo step
         self.undo_timer.setSingleShot(True)
         self.undo_timer.setInterval(400)
@@ -3788,6 +3810,10 @@ class MainWindow(QMainWindow):
         self.a_undo = act(m, "Undo", self.undo, "Ctrl+Z")
         self.a_redo = act(m, "Redo", self.redo, "Ctrl+Shift+Z")
         self.a_redo.setShortcuts([QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")])
+        m.addSeparator()
+        self.a_copy = act(m, "Copy Cue", self.copy_cues, "Ctrl+C")
+        self.a_paste = act(m, "Paste Cue (after the selected cue)", self.paste_cues, "Ctrl+V")
+        self.a_dup = act(m, "Duplicate Cue", self.duplicate_cues, "Ctrl+D")
 
         m = mb.addMenu("&Cue")
         self.a_add = act(m, "Add Audio / Video Files…", self.add_files_dialog, "Ctrl+I")
@@ -4370,13 +4396,39 @@ class MainWindow(QMainWindow):
 
     def open_remote_info(self):
         """Show ▸ Web Remote and Stage Display: the addresses, or how to turn it on."""
+        self.remote_info_box().exec()
+
+    def remote_info_box(self) -> QMessageBox:
+        """The box Show ▸ Web Remote and Stage Display opens: the addresses, and
+        while the remote runs, a QR code a phone's camera opens it from."""
         s = self.settings
         ip = local_ip()
+        qr_note = ""
+        qr = None
+        if s.remote_on and self.remote is not None:
+            from opencue.remote import qr_matrix, remote_url
+            if ip.startswith("127."):
+                qr_note = ("This computer isn't on a network right now: connect it to the "
+                           "same network as the phone, then open this again.<br><br>")
+            else:
+                matrix = qr_matrix(remote_url(ip, s.remote_port, s.remote_pin))
+                if matrix is None:
+                    qr_note = ("(The QR code needs the segno package: run.sh or run.bat "
+                               "installs it the next time it starts.)<br><br>")
+                else:
+                    qr = qr_pixmap(matrix, 6, self.devicePixelRatioF())
+                    qr_note = ("<b>On a phone:</b> point its camera at the code to open the "
+                               "remote. Then Share ▸ <i>Add to Home Screen</i> (iPhone) or "
+                               "⋮ ▸ <i>Add to Home screen</i> (Android) gives it an icon like "
+                               "an app." + (" The code has the PIN in it: the phone won't "
+                                            "ask for it." if s.remote_pin else "")
+                               + "<br><br>")
         if not s.remote_on:
             text = ("The web remote is off. Turn it on in File ▸ Settings ▸ Web remote.<br><br>"
                     "Then any phone, tablet or computer on the same network can open:<br>"
                     f"• <b>http://{ip}:{s.remote_port}/</b>: GO, STOP, PAUSE, Fade &amp; GO, "
-                    "standby up and down, what's playing and what's next<br>"
+                    "standby up and down, what's playing and what's next, and the Cart's "
+                    "buttons. Once it's on, this box shows a QR code for the phone's camera.<br>"
                     f"• <b>http://{ip}:{s.remote_port}/stage</b>: a stage display with a big "
                     "clock, the time left, what's next and its notes, and the countdown")
         else:
@@ -4384,15 +4436,20 @@ class MainWindow(QMainWindow):
             running = self.remote is not None
             text = ((f"Remote: <b>http://{ip}:{s.remote_port}/</b><br>"
                      f"Stage display: <b>http://{ip}:{s.remote_port}/stage{pin}</b><br><br>")
+                    + qr_note
                     + ("" if running else "<span>It couldn't start: is another program using "
                        "that port? Pick another in File ▸ Settings.</span><br><br>")
-                    + ("Only these addresses are let in: " + s.osc_allow if s.osc_allow
+                    + ("Only these addresses are let in: " + s.osc_allow
+                       + (", with the PIN." if s.remote_pin else ".") if s.osc_allow
+                       else "Anyone on this network who has the PIN can use it." if s.remote_pin
                        else "Anyone on this network can use it. Set a PIN, or limit it to some "
                             "addresses, in File ▸ Settings."))
         box = QMessageBox(self)
         box.setWindowTitle("Web remote and stage display")
         box.setTextFormat(Qt.TextFormat.RichText)
         box.setText(text)
+        if qr is not None:
+            box.setIconPixmap(qr)
         if s.remote_on and self.remote is not None:
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
@@ -4401,7 +4458,7 @@ class MainWindow(QMainWindow):
                 f"http://127.0.0.1:{s.remote_port}/stage" +
                 (f"?pin={s.remote_pin}" if s.remote_pin else ""))))
         box.addButton(QMessageBox.StandardButton.Ok)
-        box.exec()
+        return box
 
     def _on_remote(self, name: str):
         """A button on the web remote (runs on the main thread)."""
@@ -4417,6 +4474,11 @@ class MainWindow(QMainWindow):
             self.toggle_pause()
         elif name == "devamp":
             self.devamp(None)
+        elif name.startswith("cart:"):
+            from opencue.cart import cart_cues
+            cid = name[len("cart:"):]
+            if any(c.id == cid for c in cart_cues(self.show_)):   # only cues in the Cart
+                self.cart_press(cid)
         elif name in ("next", "prev"):
             item = self._standby_item()
             row = self.tree.indexOfTopLevelItem(item) if item is not None else -1
@@ -4457,12 +4519,19 @@ class MainWindow(QMainWindow):
                             "left": (length - el) if length else None, "fading": stopping})
         sb = self._standby()
         cd = self.countdown_left()
+        from opencue.cart import button_line, cart_cues
+        cart = []
+        for c in cart_cues(self.show_):
+            line, state = button_line(c, st.get(c.id), verb="tap", hotkey=False)
+            cart.append({"id": c.id, "number": c.number, "name": c.name, "line": line,
+                         "state": state, "color": CUE_COLORS.get(c.color, ("", None))[1]})
         self.remote.state = {
             "show": self.show_.name, "show_mode": self.show_mode, "paused": self.paused,
             "playing": playing,
             "standby": ({"number": sb.number, "name": sb.name, "notes": sb.notes.strip()[:600]}
                         if sb is not None else None),
             "countdown": {"label": cd[0], "left": cd[1]} if cd else None,
+            "cart": cart,
         }
 
     def _typing(self) -> bool:
@@ -5159,6 +5228,7 @@ class MainWindow(QMainWindow):
         arm_on = not all(c.armed for c in picked)
         m.addAction("Arm" if arm_on else "⊘  Disarm (GO passes over it)",
                     lambda: self.set_armed(picked, arm_on))
+        m.addAction("Copy\tCtrl+C", self.copy_cues)
         if self.show_mode:
             m.addSeparator()
             m.addAction("Show Mode is on: Ctrl+L to edit", self.toggle_show_mode)
@@ -5170,6 +5240,9 @@ class MainWindow(QMainWindow):
             a.setCheckable(True)
             a.setChecked(all(c.color == value for c in picked))
             a.triggered.connect(lambda _=False, v=value: self.set_color(picked, v))
+        if self._clipboard:
+            m.addAction("Paste after this cue\tCtrl+V", self.paste_cues)
+        m.addAction("Duplicate\tCtrl+D", self.duplicate_cues)
         m.addSeparator()
         if cue.has_media:
             m.addAction("Replace file…", lambda: self.replace_file(cue))
@@ -5445,6 +5518,122 @@ class MainWindow(QMainWindow):
         while f"{group.number}.{k}" in used:
             k += 1
         return f"{group.number}.{k}" if group.number else ""
+
+    # ------------------------------------------------------------ copy / paste
+
+    def _cues_to_copy(self) -> list:
+        """The selected cues in list order. A cue inside a selected group comes
+        with its group, so it isn't counted twice."""
+        picked = {c.id for c in self._selected_cues()}
+        out = []
+        for c in self.show_.cues:
+            if c.id in picked:
+                out.append(c)
+            elif c.is_group:
+                out += [ch for ch in c.children if ch.id in picked]
+        return out
+
+    def copy_cues(self) -> int:
+        """Edit ▸ Copy (Ctrl+C): the selected cues go on the app's own clipboard,
+        as they are now. Works in Show Mode too (it changes nothing)."""
+        cues = self._cues_to_copy()
+        if not cues:
+            self.flash("Select a cue to copy.")
+            return 0
+        self._clipboard = [copy.deepcopy(c) for c in cues]
+        n = len(cues)
+        self.flash(f"Copied {'cue ' + cues[0].number if n == 1 else f'{n} cues'}. Ctrl+V pastes "
+                   "after the selected cue; Ctrl+D duplicates without copying.")
+        return n
+
+    def paste_cues(self) -> list:
+        """Edit ▸ Paste (Ctrl+V): new copies of the clipboard's cues, after the
+        selected cue (in its group if it's in one)."""
+        if not self._clipboard:
+            self.flash("Nothing to paste yet: select a cue and press Ctrl+C (Copy) first.")
+            return []
+        return self._insert_copies(self._clipboard, self._selected())
+
+    def duplicate_cues(self) -> list:
+        """Edit ▸ Duplicate (Ctrl+D): a copy of the selected cues right after them.
+        The clipboard stays as it was."""
+        self._finish_typing()                 # a half-typed name counts first
+        cues = self._cues_to_copy()
+        if not cues:
+            self.flash("Select a cue to duplicate.")
+            return []
+        return self._insert_copies(cues, cues[-1])
+
+    def _insert_copies(self, sources: list, after: Cue | None) -> list:
+        """Put fresh copies of `sources` after the cue `after` (or at the end).
+        A copy keeps everything (file, trims, fades, level, markers, notes…) but
+        gets a new number, and no hotkey or MIDI trigger: one key never fires
+        two cues. In a group whose cues start together, a copy of a cue from
+        that same group starts where the copied cues end: on top of the
+        original it would only sound louder. Slide it from there."""
+        if self._edit_blocked():
+            return []
+        group, row, note = None, len(self.show_.cues), ""
+        if after is not None:
+            parent = self.show_.parent_of(after.id)
+            if parent is not None and not any(c.is_group for c in sources):
+                group, row = parent, parent.children.index(after) + 1
+            elif parent is not None:
+                row = self.show_.cues.index(parent) + 1
+                note = " (after the group: a group can't go inside a group)"
+            else:
+                row = self.show_.cues.index(after) + 1
+        container = group.children if group is not None else self.show_.cues
+        shift = 0.0
+        if group is not None and not group.is_playlist:
+            spans = []
+            for c in sources:
+                if self.show_.parent_of(c.id) is group:      # the original is in this group
+                    length = c.play_length(self._duration(c)) if c.has_media else 0.0
+                    if length is None:
+                        spans = []
+                        break
+                    spans.append((c.delay, c.delay + length))
+            if spans:
+                shift = max(e for _s, e in spans) - min(s for s, _e in spans)
+        parent_item = self.items.get(group.id) if group is not None else None
+        made = []
+        for src in sources:
+            cue = copy.deepcopy(src)
+            cue.id = Cue(kind=cue.kind).id
+            cue.number = self._child_number(group) if group is not None else self.show_.next_number()
+            cue.hotkey = cue.midi_trigger = ""
+            if group is not None:
+                cue.delay = round(cue.delay + shift, 3)
+            for k, ch in enumerate(cue.children, 1):          # a group's cues get theirs too
+                ch.id = Cue(kind=ch.kind).id
+                ch.number = f"{cue.number}.{k}" if cue.number else ch.number
+                ch.hotkey = ch.midi_trigger = ""
+            container.insert(row, cue)
+            item = self._make_item(cue)
+            if parent_item is not None:
+                parent_item.insertChild(row, item)
+                parent_item.setExpanded(True)
+            else:
+                self.tree.insertTopLevelItem(row, item)
+                item.setExpanded(cue.is_group)
+            for c in [cue] + list(cue.children):
+                if c.has_media:
+                    self.media.request(c)
+            made.append(cue)
+            row += 1
+        if group is not None:
+            self._refresh_row(group)
+        self.tree.clearSelection()
+        self.tree.setCurrentItem(self.items[made[0].id])
+        for c in made:
+            self.items[c.id].setSelected(True)
+        n = len(made)
+        what = f"cue {made[0].number}" if n == 1 else f"{n} cues ({made[0].number}–{made[-1].number})"
+        later = f", starting {shift:.1f} s later" if shift > 0 else ""
+        self.flash(f"Pasted {what}{later}{note}.")
+        self._changed()
+        return made
 
     def add_files(self, paths: list, group_id, row: int):
         if self._edit_blocked():
@@ -7666,6 +7855,8 @@ class MainWindow(QMainWindow):
             "Ctrl+Up / Ctrl+Down — move the selected cue\n"
             "Ctrl+G — group the selected cues    Ctrl+Shift+G — ungroup\n"
             "Delete — delete the selected cue\n"
+            "Ctrl+C / Ctrl+V — copy the selected cue(s), paste after the selected cue    "
+            "Ctrl+D — duplicate\n"
             "Ctrl+S — save    Ctrl+O — open    Ctrl+N — new show\n\n"
             "Ctrl+Z — undo an edit    Ctrl+Shift+Z or Ctrl+Y — redo\n"
             "Ctrl+T — add a Stop cue (fades out what's playing)\n"
