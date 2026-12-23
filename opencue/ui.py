@@ -5561,13 +5561,30 @@ class MainWindow(QMainWindow):
 
     def duplicate_cues(self) -> list:
         """Edit ▸ Duplicate (Ctrl+D): a copy of the selected cues right after them.
-        The clipboard stays as it was."""
+        Cues picked in different groups each stay in their own: the copies go after
+        the last one picked there. The clipboard stays as it was."""
         self._finish_typing()                 # a half-typed name counts first
         cues = self._cues_to_copy()
         if not cues:
             self.flash("Select a cue to duplicate.")
             return []
-        return self._insert_copies(cues, cues[-1])
+        places: dict = {}                     # the group's id (None: the main list) -> its cues
+        for c in cues:
+            parent = self.show_.parent_of(c.id)
+            places.setdefault(parent.id if parent is not None else None, []).append(c)
+        made = []
+        for picked in places.values():
+            made += self._insert_copies(picked, picked[-1])
+        if made and len(places) > 1:
+            self._select_copies(made)
+            self.flash(f"Duplicated {len(made)} cues, each in its own group or list.")
+        return made
+
+    def _select_copies(self, made: list):
+        self.tree.clearSelection()
+        self.tree.setCurrentItem(self.items[made[0].id])
+        for c in made:
+            self.items[c.id].setSelected(True)
 
     def _insert_copies(self, sources: list, after: Cue | None) -> list:
         """Put fresh copies of `sources` after the cue `after` (or at the end).
@@ -5581,11 +5598,13 @@ class MainWindow(QMainWindow):
         group, row, note = None, len(self.show_.cues), ""
         if after is not None:
             parent = self.show_.parent_of(after.id)
-            if parent is not None and not any(c.is_group for c in sources):
+            if parent is not None and not any(c.is_group or c.is_control for c in sources):
                 group, row = parent, parent.children.index(after) + 1
             elif parent is not None:
                 row = self.show_.cues.index(parent) + 1
-                note = " (after the group: a group can't go inside a group)"
+                what = ("a group" if any(c.is_group for c in sources)
+                        else f"a {CONTROL_LABELS[next(c.kind for c in sources if c.is_control)][0]} cue")
+                note = f" (after the group: {what} can't go inside a group)"
             else:
                 row = self.show_.cues.index(after) + 1
         container = group.children if group is not None else self.show_.cues
@@ -5629,10 +5648,7 @@ class MainWindow(QMainWindow):
             row += 1
         if group is not None:
             self._refresh_row(group)
-        self.tree.clearSelection()
-        self.tree.setCurrentItem(self.items[made[0].id])
-        for c in made:
-            self.items[c.id].setSelected(True)
+        self._select_copies(made)
         n = len(made)
         what = f"cue {made[0].number}" if n == 1 else f"{n} cues ({made[0].number}–{made[-1].number})"
         later = f", starting {shift:.1f} s later" if shift > 0 else ""

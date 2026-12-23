@@ -6,6 +6,7 @@ locks Paste; Undo takes a paste back; Ctrl+C in a text field copies text.
     OPENCUE_MPV_OPTS="gpu-sw=yes,ao=null" xvfb-run -a python -m tests.test_copy_paste
 """
 
+import copy
 import os
 import sys
 import tempfile
@@ -191,6 +192,50 @@ def main():
     assert w.paste_cues() == [] and w.duplicate_cues() == [] and len(w.show_.cues) == n
     w.set_show_mode(False, ask=False)
     print("ok  Undo takes a paste back; Show Mode locks Paste and Duplicate, not Copy")
+
+    # ------------------------------------------------------------ Stop, Fade, Wait… cues
+    # A group never runs a control cue inside it, so a paste may not put one there.
+    from opencue.model import CONTROL_KINDS, Cue
+    g2 = w.show_.find(group.id)
+    kids = [c.id for c in g2.children]
+    for kind in CONTROL_KINDS:
+        w._clipboard = [Cue(kind=kind)]
+        w.select_cue(kids[0])
+        c = w.paste_cues()[0]
+        assert c.kind == kind and w.show_.parent_of(c.id) is None, f"a {kind} cue went in the group"
+        assert w.show_.cues.index(c) == w.show_.cues.index(g2) + 1
+    w._clipboard = [Cue(kind="stop"), copy.deepcopy(g2.children[0])]   # with an audio cue: together
+    w.select_cue(kids[0])
+    assert all(w.show_.parent_of(c.id) is None for c in w.paste_cues())
+    assert [c.id for c in g2.children] == kids
+    print("ok  Stop, Fade, Wait… cues pasted from inside a group go after it")
+
+    # ------------------------------------------------------------ duplicate across groups
+    a, b = Cue(kind="group", number="90"), Cue(kind="group", number="91", group_mode="playlist")
+    a.children = [copy.deepcopy(g2.children[0])]
+    b.children = [copy.deepcopy(g2.children[1]), copy.deepcopy(g2.children[0])]
+    lone = copy.deepcopy(g2.children[0])
+    for c in (*a.children, *b.children, lone):
+        c.id = Cue(kind=c.kind).id
+    lone.number, b.children[0].delay = "92", 0.5
+    originals = [a.children[0], b.children[0], lone]
+    w.show_.cues += [a, b, lone]
+    w._populate(select_id=originals[0].id)
+    w._commit_undo()
+    order = [c.id for c in w.show_.cues]
+    for c in originals:
+        w.items[c.id].setSelected(True)
+    made = w.duplicate_cues()
+    assert [w.show_.parent_of(c.id) for c in made] == [a, b, None], "a copy left its group"
+    assert a.children == [originals[0], made[0]] and b.children[1] is made[1]
+    assert made[0].delay > originals[0].delay and made[1].delay == 0.5    # as in one group
+    assert w.show_.cues[-2:] == [lone, made[2]] and len({c.number for c in made}) == 3
+    assert {c.id for c in w._selected_cues()} == {c.id for c in made}
+    w._commit_undo()
+    w.undo()                                   # one Undo takes them all back
+    assert [c.id for c in w.show_.cues] == order
+    assert [len(w.show_.find(g.id).children) for g in (a, b)] == [1, 2]
+    print("ok  Duplicate with cues from several groups: each copy stays in its own group")
 
     # ------------------------------------------------------------ keys
     w.tree.setFocus()
