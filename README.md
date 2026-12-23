@@ -835,12 +835,13 @@ The window tests need a display (or `xvfb-run -a`): `tests.test_ui`,
 `tests.test_show_tools`, `tests.test_playlist`, `tests.test_show_control`,
 `tests.test_video_editor`, `tests.test_markers_timeline`, `tests.test_looks`,
 `tests.test_auto_level`, `tests.test_pause`, `tests.test_slide`, `tests.test_theater`,
-`tests.test_group_look`, `tests.test_updates`, `tests.test_undo_go [a video file]`,
+`tests.test_group_look`, `tests.test_menus`, `tests.test_updates`, `tests.test_undo_go [a video file]`,
 `tests.test_video_preview <a bright video file>`, and `tests.test_video <a bright video file>`.
 `OPENCUE_VIDEO=embedded` runs them with the Mac way of showing video.
 
 GitHub runs all of them on Linux for every pull request and every change to
-main (`.github/workflows/tests.yml`).
+main (`.github/workflows/tests.yml`). The menu and update tests also run on
+Windows and a Mac.
 
 The Mac and Windows builds are made by `.github/workflows/build.yml`
 with the scripts in `packaging/`.
