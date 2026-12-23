@@ -39,6 +39,9 @@ Fixed:
   group, which never runs those cues.
 - **Duplicating cues picked in different groups** (Ctrl+D) keeps each copy in its
   own group. They used to land together in the last one.
+- **Copy, Paste and Duplicate with a group in both the cue panel and the Timeline
+  window** act on the lane picked last, and it's highlighted in both. They could
+  act on one picked earlier in the other view.
 
 For people who build the app: the Mac and Windows builds use exact versions with
 checksums (except mpv and ffmpeg on the Mac, which come from Homebrew), a monthly
