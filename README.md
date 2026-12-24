@@ -761,6 +761,9 @@ networks if you use OSC.
 
 ## Install (Ubuntu / Ubuntu Studio)
 
+Works with Python 3.10 or newer, so Ubuntu 22.04 and Linux Mint 21 are fine as
+they come (see "Python and numpy versions" below).
+
 1. Install the system pieces (one time):
 
    ```
@@ -963,6 +966,28 @@ Windows and a Mac.
 
 The Mac and Windows builds are made by `.github/workflows/build.yml`
 with the scripts in `packaging/`.
+
+## Python and numpy versions
+
+Decided in December 2026: running from the source code **keeps working with
+Python 3.10**, because Ubuntu 22.04 and Linux Mint 21 come with it. So:
+
+- `requirements.txt` stays at `numpy>=1.24`. numpy 2.5.3 and newer need Python
+  3.12. Everyone still gets the newest numpy their Python supports.
+- `run.sh` and `run.bat` don't ask for a newer Python than that.
+- Code must run on Python 3.10: nothing that only 3.11 or newer has.
+
+Security scanners list known problems in numpy before 2.5.3 because of this. The
+one we could look up ([AIKIDO-2026-795744](https://intel.aikido.dev/cve/AIKIDO-2026-795744),
+fixed in 2.4.5) is about turning numpy time values into text. The app never does
+that: it only uses numpy for plain numbers (sound samples, waveforms, picture
+bytes), never for text, dates or time values. The Mac and Windows downloads have
+a newer numpy, pinned in `packaging/requirements-build.txt`.
+
+**Look at this again if** the app starts to use numpy for text, dates or time
+values, or to open numpy files from outside its own cache; if a numpy problem
+turns up that touches plain numbers; or once Ubuntu 22.04 and Mint 21 no longer
+need to be supported.
 
 ## License
 
