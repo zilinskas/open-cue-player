@@ -32,7 +32,7 @@ from opencue import midi, osc, showcontrol
 from opencue.checks import check_show
 from opencue.history import History
 from opencue.model import (CONTROL_KINDS, FADE_SHAPES, SHOW_EXT, Cue, Show, clean_markers, group_length,
-                           kind_for_path, new_row_id, parse_time, spans_clash,
+                           join_row, kind_for_path, new_row_id, parse_time, spans_clash,
                            playlist_passes, make_show_file, output_choices, output_label,
                            parse_output)
 from opencue.timeline import MIN_KEEP, GroupTimeline, Lane, TimelineZoom
@@ -4277,9 +4277,8 @@ class MainWindow(QMainWindow):
         the row of the cue `other_id`, or (other_id "") gets a row of its own at
         the bottom. In the cue list it moves next to its new row-mates, in time
         order, so the list reads like the timeline (row-mates listed out of time
-        order, after a delay was typed in, are put right too). Cues with the same
-        number keep their order among themselves: Stop, Fade, Go to… use the
-        first one. Playing doesn't change."""
+        order, after a delay was typed in, are put right too). See
+        join_row. Playing doesn't change."""
         child = self.show_.find(cue_id)
         g = self.show_.parent_of(cue_id)
         if child is None or g is None or g.is_playlist or self._edit_blocked():
@@ -4288,31 +4287,16 @@ class MainWindow(QMainWindow):
         other = self.show_.find(other_id) if other_id else None
         if other_id and (other is None or other is child or self.show_.parent_of(other_id) is not g):
             return
-        was = list(g.children)
-        g.children.remove(child)
         if other is not None:
             if not other.row_id:
                 other.row_id = new_row_id()
             child.row_id = other.row_id
-            mates = self._row_mates(g, child)
-            places = [g.children.index(c) for c in mates]
-            mates.sort(key=lambda c: c.delay)             # as the timeline draws them
-            for k, c in zip(places, mates):
-                g.children[k] = c
-            later = next((c for c in mates if c.delay > child.delay), None)
-            row = g.children.index(later) if later is not None else g.children.index(mates[-1]) + 1
-            g.children.insert(row, child)
-            same: dict[str, list] = {}                    # number -> its cues, in the old order
-            for c in was:
-                if c.number.strip():
-                    same.setdefault(c.number.strip().lower(), []).append(c)
-            for twins in same.values():
-                for k, c in zip(sorted(g.children.index(c) for c in twins), twins):
-                    g.children[k] = c
+            g.children[:] = join_row(g.children, child)
             msg = f"{what} now shares a row with cue {other.number}." if other.number else \
                 f"{what} now shares a row."
         else:
             child.row_id = ""
+            g.children.remove(child)
             g.children.append(child)
             msg = f"{what} has a row of its own."
         self._move_item(g, child)

@@ -9,6 +9,7 @@ saved with the show; playlists keep one row per cue.
 
 import json
 import os
+import random
 import sys
 import tempfile
 import time
@@ -28,7 +29,7 @@ from PySide6.QtTest import QTest                      # noqa: E402
 from PySide6.QtWidgets import QApplication            # noqa: E402
 
 from opencue.app import dark_palette                  # noqa: E402
-from opencue.model import Cue, Show, spans_clash      # noqa: E402
+from opencue.model import Cue, Show, join_row, spans_clash      # noqa: E402
 from opencue.timeline import GroupTimeline, Lane      # noqa: E402
 from opencue.ui import KeyFilter, MainWindow, Settings  # noqa: E402
 
@@ -70,6 +71,45 @@ def layout_alone():
     print("ok  layout: shared rows in time order, overlaps one row down, own rows, playlists")
 
 
+def joining_a_row():
+    """join_row on many made-up groups: which cue a number stands for never changes,
+    the row is in time order, and without twins nobody else changes places."""
+    def cue(name, delay, row, number=""):
+        return Cue(kind="audio", name=name, delay=delay, row_id=row, number=number)
+
+    # Aikido's case: the row's cue 5 has a twin on another row. Both can be right.
+    a, other, b, c, m = (cue("a", 30, "r", "5"), cue("other", 0, "", "5"), cue("b", 20, "r"),
+                         cue("c", 0, "r"), cue("m", 10, "r"))
+    assert [x.name for x in join_row([a, other, b, c, m], m)] == ["c", "m", "b", "a", "other"]
+
+    rnd = random.Random(37)
+    for _ in range(3000):
+        n = rnd.randint(2, 8)
+        numbers = rnd.choice((None, "12", "1234", "pair"))   # None: every number once
+        cues = [cue(str(k), rnd.randint(0, 5), rnd.choice(("r", "r", "s", "")),
+                    rnd.choice(numbers) if numbers in ("12", "1234") else f"n{k}") for k in range(n)]
+        child = rnd.choice(cues)
+        child.row_id = "r"
+        if sum(x.row_id == "r" for x in cues) < 2:
+            continue
+        if numbers == "pair":                             # just two twins, on different rows
+            x, y = rnd.sample(cues, 2)
+            if x.row_id and x.row_id == y.row_id:
+                continue
+            x.number = y.number = "5"
+        new = join_row(cues, child)
+        assert sorted(x.name for x in new) == sorted(x.name for x in cues)
+        for num in {x.number for x in cues}:
+            assert [x.name for x in new if x.number == num] == [x.name for x in cues if x.number == num]
+        if numbers in (None, "pair"):
+            row = [x.delay for x in new if x.row_id == "r"]
+            assert row == sorted(row), row
+            assert [x.name for x in new if x.row_id == "s"] == [x.name for x in cues if x.row_id == "s"]
+        if numbers is None:
+            assert [x.name for x in new if x.row_id != "r"] == [x.name for x in cues if x.row_id != "r"]
+    print("ok  joining a row: time order, and a number used twice still stands for the same cue")
+
+
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("OpenCuePlayer")
@@ -77,6 +117,7 @@ def main():
     app.setStyle("Fusion")
     dark_palette(app)
     layout_alone()
+    joining_a_row()
 
     def wait(seconds, until=None):
         end = time.monotonic() + seconds
@@ -276,8 +317,10 @@ def main():
         w.move_lane_to_row(mover.id, c.id)
         wait(0.2)
         assert mover.row_id == "shared" and w.show_.find_number(f"dup{k}") is a, who
-        rest = [x.delay for x in g2.children if x.row_id == "shared" and x not in (a, twin)]
-        assert rest == sorted(rest), (who, rest)       # the others are still put in time order
+        # the row is in time order; only twins on that same row can be in the way of it
+        rest = [x.delay for x in g2.children if x.row_id == "shared"
+                and (twin is other or x not in (a, twin))]
+        assert rest == sorted(rest), (who, rest)
         assert len(g2.children) == 5 and listed() == [x.id for x in g2.children], who
     print("ok  joining a row never changes which cue a number used twice stands for")
 
