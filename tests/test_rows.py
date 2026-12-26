@@ -255,6 +255,32 @@ def main():
         assert [x.id for x in row] in row_ids(), (row_ids(), [x.id for x in row])
     print("ok  joining a row whose cues were listed out of time order puts them in time order")
 
+    # Two cues with the same number: Stop, Fade, Go to… use the first one in the
+    # list, so joining a row must not change which one that is.
+    for k, who in enumerate(("row-mates", "a cue on another row", "the dragged cue")):
+        before = {c.id for c in w.show_.cues}
+        w.add_files([l1.path] * 5, None, len(w.show_.cues))
+        five = [c for c in w.show_.cues if c.id not in before]
+        assert wait(15, lambda: all(w.media.state(c) == "ready" for c in five))
+        w.tree.clearSelection()
+        for c in five:
+            w.items[c.id].setSelected(True)
+        g2 = w.group_selected()
+        a, other, b, c, mover = g2.children
+        for cue, delay in zip((a, b, c, mover), (30.0, 20.0, 0.0, 10.0)):
+            cue.delay = delay
+        a.row_id = b.row_id = c.row_id = "shared"
+        a.number, twin = f"Dup{k}", {"row-mates": b, "a cue on another row": other, "the dragged cue": mover}[who]
+        twin.number = f" dup{k} "                        # numbers match without case or spaces
+        assert w.show_.find_number(f"dup{k}") is a
+        w.move_lane_to_row(mover.id, c.id)
+        wait(0.2)
+        assert mover.row_id == "shared" and w.show_.find_number(f"dup{k}") is a, who
+        rest = [x.delay for x in g2.children if x.row_id == "shared" and x not in (a, twin)]
+        assert rest == sorted(rest), (who, rest)       # the others are still put in time order
+        assert len(g2.children) == 5 and listed() == [x.id for x in g2.children], who
+    print("ok  joining a row never changes which cue a number used twice stands for")
+
     # ------------------------------------------------------------ right-click: a row of its own
     g = w.show_.find(g.id)
     c5 = w.show_.find(l5.id)
