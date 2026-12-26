@@ -25,7 +25,7 @@ RAW_LIMIT = 1_500_000   # zoomed in to fewer samples than this: draw from the sa
 HANDLE_HALF = 6     # pixels the trim triangles and fade squares reach past their line
 
 # Colors come from the look (theme.py): wave, wave_off, trim (yellow handles), fade_line,
-# playhead (red), cursor (the green point), ruler, marker (pink, apart from the trims).
+# playhead (red), ok (the green point), dim (the ruler), marker (pink, apart from the trims).
 
 
 def column_peaks(peaks: np.ndarray, duration: float, t0: float, t1: float, cols: int,
@@ -472,15 +472,15 @@ class WaveformView(QWidget):
     def paintEvent(self, _e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), theme.col("wave_bg"))
+        p.fillRect(self.rect(), theme.col("base"))
         a = self._area()
         if not self.loaded or not self.duration:
-            p.setPen(theme.col("ruler"))
+            p.setPen(theme.col("dim"))
             p.drawText(self.rect(), Qt.AlignCenter, self.message)
             return
 
         # ruler
-        p.setPen(theme.col("ruler"))
+        p.setPen(theme.col("dim"))
         f = QFont(self.font())
         f.setPointSizeF(max(7.0, f.pointSizeF() - 1.5))
         p.setFont(f)
@@ -511,7 +511,7 @@ class WaveformView(QWidget):
             self._paint_wave(p, wave_area)
 
         # dim outside the trims
-        dim = QColor(0, 0, 0, 175 if self.thumbs else 120)
+        dim = theme.veil(175 if self.thumbs else 120)
         xs = min(a.right(), max(a.left(), self._x(self.start)))
         xe = min(a.right(), max(a.left(), self._x(self.end)))
         p.fillRect(QRectF(a.left(), a.top(), xs - a.left(), a.height()), dim)
@@ -547,7 +547,7 @@ class WaveformView(QWidget):
             p.setBrush(theme.col("trim"))
             p.drawPolygon(tri)
         p.setBrush(theme.col("fade_line"))
-        p.setPen(QPen(theme.col("wave_bg"), 1))
+        p.setPen(QPen(theme.col("base"), 1))
         for name in ("fade_in", "fade_out"):
             c = h[name]
             p.drawRect(QRectF(c.x() - 5, c.y() - 5, 10, 10))
@@ -569,11 +569,11 @@ class WaveformView(QWidget):
         # listening point
         if self.cursor is not None:
             x = self._x(self.cursor)
-            pen = QPen(theme.col("cursor"), 1.5, Qt.DashLine)
+            pen = QPen(theme.col("ok"), 1.5, Qt.DashLine)
             p.setPen(pen)
             p.drawLine(QPointF(x, a.top()), QPointF(x, a.bottom()))
             p.setPen(Qt.NoPen)
-            p.setBrush(theme.col("cursor"))
+            p.setBrush(theme.col("ok"))
             p.drawPolygon(QPolygonF([QPointF(x - 6, a.top() - 8), QPointF(x + 6, a.top() - 8),
                                      QPointF(x, a.top())]))
 
@@ -636,7 +636,7 @@ class WaveformView(QWidget):
         """Frames of the video side by side, each showing the moment under it."""
         p.fillRect(a, theme.col("film_bg"))
         if not self.thumbs:
-            p.setPen(theme.col("ruler"))
+            p.setPen(theme.col("dim"))
             p.drawText(a, Qt.AlignCenter, "Reading the video's frames…")
             return
         tile_w = max(24.0, a.height() * self.thumb_aspect)
@@ -737,7 +737,7 @@ class WaveformView(QWidget):
         for lane in range(lanes):
             top = a.top() + lane * (lane_h + gap)
             mid, half = top + lane_h / 2, lane_h / 2 - 1
-            p.setPen(QPen(theme.col("wave_mid"), 1))
+            p.setPen(QPen(theme.col("wave_off"), 1))
             p.drawLine(QPointF(a.left(), mid), QPointF(a.right(), mid))
             mn = np.clip(cols[lane, 0], -1, 1)
             mx = np.clip(cols[lane, 1], -1, 1)
@@ -760,7 +760,7 @@ class WaveformView(QWidget):
             if lane:
                 p.setPen(QPen(theme.col("border"), 1))
                 p.drawLine(QPointF(a.left() - g, top - gap / 2), QPointF(a.right(), top - gap / 2))
-            p.setPen(theme.col("ruler"))
+            p.setPen(theme.col("dim"))
             right = self._scale_right()
             marks = [(0.0, mid)]
             if lane_h >= fm.height() * 3.2:              # room for the ends of the scale too
@@ -909,7 +909,7 @@ class PlayingStrip(QWidget):
             key = (self._shown, int(a.width()), int(a.height()), theme.version())
             if key != self._pix_key:
                 self._pix = wave_pixmap(self.peaks, self.duration, self.start, end,
-                                        int(a.width()), int(a.height()), theme.col("now_fill"),
+                                        int(a.width()), int(a.height()), theme.col("now_cap"),
                                         self.normalize)
                 self._pix_key = key
             p.save()
@@ -920,7 +920,7 @@ class PlayingStrip(QWidget):
             p.drawPixmap(a.topLeft(), self._pix)
             p.restore()
         elif self.length:                       # no picture (a video with no sound): a plain bar
-            p.setBrush(theme.col("now_fill"))
+            p.setBrush(theme.col("now_cap"))
             p.drawRoundedRect(QRectF(a.left(), a.top(), px_ - a.left(), a.height()), 4, 4)
         span = end - self.start if end > self.start else 0.0
         if span:
