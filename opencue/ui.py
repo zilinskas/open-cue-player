@@ -4276,7 +4276,9 @@ class MainWindow(QMainWindow):
         """A lane was dragged onto another row of its group's timeline: it shares
         the row of the cue `other_id`, or (other_id "") gets a row of its own at
         the bottom. In the cue list it moves next to its new row-mates, in time
-        order, so the list reads like the timeline. Playing doesn't change."""
+        order, so the list reads like the timeline (row-mates listed out of time
+        order, after a delay was typed in, are put right too). Playing doesn't
+        change."""
         child = self.show_.find(cue_id)
         g = self.show_.parent_of(cue_id)
         if child is None or g is None or g.is_playlist or self._edit_blocked():
@@ -4291,6 +4293,10 @@ class MainWindow(QMainWindow):
                 other.row_id = new_row_id()
             child.row_id = other.row_id
             mates = self._row_mates(g, child)
+            places = [g.children.index(c) for c in mates]
+            mates.sort(key=lambda c: c.delay)             # as the timeline draws them
+            for k, c in zip(places, mates):
+                g.children[k] = c
             later = next((c for c in mates if c.delay > child.delay), None)
             row = g.children.index(later) if later is not None else g.children.index(mates[-1]) + 1
             g.children.insert(row, child)
@@ -4301,6 +4307,8 @@ class MainWindow(QMainWindow):
             g.children.append(child)
             msg = f"{what} has a row of its own."
         self._move_item(g, child)
+        for c in g.children:                              # and any that were put in time order
+            self._move_item(g, c)                         # (from the top: those above are in place)
         self.flash(msg)
         self._cue_edited(child, False)
 
@@ -4318,7 +4326,7 @@ class MainWindow(QMainWindow):
         """Put a cue's row in the list where it now is among its group's cues."""
         parent = self.items.get(g.id)
         item = self.items.get(child.id)
-        if parent is None or item is None:
+        if parent is None or item is None or parent.indexOfChild(item) == g.children.index(child):
             return
         current = self.tree.currentItem() is item
         picked = item.isSelected()

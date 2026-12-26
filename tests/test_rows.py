@@ -221,6 +221,40 @@ def main():
         [c.number for c in w.show_.find(g.id).children]
     print("ok  Undo takes a row change back")
 
+    # ------------------------------------------------------------ onto a row whose list order is off
+    # Typed-in delays don't move a cue in the list, so a row's cues can be listed
+    # out of time order. A cue that joins the row puts the row in time order.
+    def listed():
+        item = w.items[g2.id]
+        return [item.child(k).data(0, Qt.ItemDataRole.UserRole) for k in range(item.childCount())]
+
+    for delays, joins_at in (((0, 30, 20), 10),      # the first later cue in the list isn't the next in time
+                             ((20, 30, 0), 10),      # the one before it in time is listed last
+                             ((30, 20, 0), 40)):     # after all of them
+        before = {c.id for c in w.show_.cues}
+        w.add_files([l1.path] * 5, None, len(w.show_.cues))
+        five = [c for c in w.show_.cues if c.id not in before]
+        assert wait(15, lambda: all(w.media.state(c) == "ready" for c in five))
+        w.tree.clearSelection()
+        for c in five:
+            w.items[c.id].setSelected(True)
+        g2 = w.group_selected()
+        a, other, b, c, mover = g2.children            # `other` is on a row of its own, among them
+        for cue, delay in zip((a, b, c, mover), (*delays, joins_at)):
+            cue.delay = float(delay)
+        a.row_id = b.row_id = c.row_id = "shared"
+        w.move_lane_to_row(mover.id, a.id)
+        wait(0.2)
+        row = [x for x in g2.children if x.row_id == "shared"]
+        assert mover in row and [x.delay for x in row] == sorted(x.delay for x in row), \
+            (delays, joins_at, [x.delay for x in row])
+        assert g2.children.index(other) in (1, 2) and len(g2.children) == 5
+        assert listed() == [x.id for x in g2.children], (delays, joins_at)
+        w.select_cue(g2.id)
+        wait(0.3)
+        assert [x.id for x in row] in row_ids(), (row_ids(), [x.id for x in row])
+    print("ok  joining a row whose cues were listed out of time order puts them in time order")
+
     # ------------------------------------------------------------ right-click: a row of its own
     g = w.show_.find(g.id)
     c5 = w.show_.find(l5.id)
