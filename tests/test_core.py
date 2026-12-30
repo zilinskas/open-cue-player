@@ -728,7 +728,8 @@ def test_themes_readable():
               for bg in ("now_bg",)]
     pairs += [(fg, "sbx_bg", 4.5) for fg in ("sbx_text", "sbx_cap", "sbx_hint")]
     pairs += [("text", "button", 4.5), ("text", "button_hover", 4.5), ("accent_text", "accent", 4.5),
-              ("tl_bar_text", "tl_audio", 4.5), ("tl_bar_text", "tl_video", 4.5), ("dim", "film_bg", 4.5),
+              ("tl_bar_text", "tl_audio", 4.5), ("tl_bar_text", "tl_video", 4.5), ("tl_line", "tl_audio", 4.5),
+              ("dim", "film_bg", 4.5),
               ("badge_fg", "badge_err", 4.5), ("badge_fg", "badge_warn", 4.5), ("disabled", "panel", 2.0),
               ("marker_text", "marker", 4.5), ("flag_on", "flag_bg", 4.5)]
     pairs += [(fg, "base", 3.0) for fg in ("wave", "trim", "playhead", "marker", "fade_line")]
@@ -740,6 +741,10 @@ def test_themes_readable():
         for a, b in combinations(("play_bg", "fade_bg", "sb_bg", "wait_bg", "base"), 2):
             assert _color_gap(t[a], t[b]) >= 5, (look, a, b, _color_gap(t[a], t[b]))
         assert _color_gap(t["go_bg"], t["stop_bg"]) >= 20, look
+    import re                 # a color the app asks for by a name no look has would stop it painting
+    for f in Path(theme.__file__).parent.glob("*.py"):
+        for role in re.findall(r"theme\.(?:col|hx)\(\"(\w+)\"", f.read_text(encoding="utf-8")):
+            assert role in theme.THEMES["dark"], (f.name, role)
     print("ok  Color themes: 6 dark, 6 light; words readable, cue states apart in all of them")
 
 

@@ -222,7 +222,7 @@ def roles(p: Palette) -> dict[str, str]:
         wave=blue_line, wave_off=shade(0.25), wave_peak=mix(blue_line, base, 0.35), wave_core=blue,
         trim=amber, fade_line=text, playhead=words(p.red, 3.0),
         marker=marker, marker_text=ink(p, marker),
-        tl_lane=panel, tl_audio=bar_a, tl_video=bar_v, tl_event=event, tl_sel=amber,
+        tl_lane=panel, tl_line=WHITE, tl_audio=bar_a, tl_video=bar_v, tl_event=event, tl_sel=amber,
         tl_bar_text=WHITE, tl_wave=WHITE + "/130", tl_marker_text=readable(p.pink, [bar_a, bar_v], 4.0),
         m_track=shade(0.12), m_ok=words(p.green, 3.0), m_hot=amber, m_clip=words(p.red, 3.0),
         icon=text, icon_stop=red, then_none=words(p.green, 3.0), then_cont=blue_line,
