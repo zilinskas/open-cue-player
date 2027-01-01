@@ -7,8 +7,8 @@
   },
   "ffmpeg": {
     "repo": "BtbN/FFmpeg-Builds",
-    "tag": "autobuild-2026-12-23-12-40",
-    "asset": "ffmpeg-n9.1-56-ge31618adba-win64-gpl-shared-9.1.zip",
-    "sha256": "217511d0dbdc790b5c1edda1cd765f94959fa760a80848cefba3300947d7bd87"
+    "tag": "autobuild-2027-01-01-12-40",
+    "asset": "ffmpeg-n9.1-71-g6642cd76fc-win64-gpl-shared-9.1.zip",
+    "sha256": "b962c2685e5166f7f3fe8fba208fbbbad1eda6d156c9ba5350fdd675874937d4"
   }
 }
